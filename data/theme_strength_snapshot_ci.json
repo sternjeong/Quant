@@ -25,12 +25,12 @@
     {
       "theme": "클라우드",
       "proxies": "SKYY, WCLD",
-      "strength_factor": 11.3183441481,
-      "return_3m": -7.5082833963,
-      "return_6m": 11.8949202319,
-      "return_12m": 17.6519909394,
+      "strength_factor": 11.3147694544,
+      "return_3m": -7.5104754221,
+      "return_6m": 11.8884938334,
+      "return_12m": 17.6499032511,
       "trend": "하락",
-      "trend_change": -20.5037165211,
+      "trend_change": -20.5040203959,
       "rs_score": 90.4761904762
     },
     {
@@ -135,12 +135,12 @@
     {
       "theme": "반도체",
       "proxies": "SOXX, SMH",
-      "strength_factor": -4.5850501063,
-      "return_3m": -20.6771991799,
-      "return_6m": -27.9300336296,
-      "return_12m": 35.2513038835,
+      "strength_factor": -4.584473634,
+      "return_3m": -20.6772952485,
+      "return_6m": -27.9305908093,
+      "return_12m": 35.2537663361,
       "trend": "하락",
-      "trend_change": -27.856929526,
+      "trend_change": -27.85707226,
       "rs_score": 42.8571428571
     },
     {
@@ -179,12 +179,12 @@
     {
       "theme": "우주",
       "proxies": "UFO, ARKX, ROKT",
-      "strength_factor": -11.7640789483,
-      "return_3m": -13.9271304642,
-      "return_6m": -33.2525951531,
-      "return_12m": 14.313334641,
+      "strength_factor": -11.7633553191,
+      "return_3m": -13.9327493035,
+      "return_6m": -33.2196589336,
+      "return_12m": 14.2922861517,
       "trend": "하락",
-      "trend_change": -10.116665312,
+      "trend_change": -10.1304619114,
       "rs_score": 23.8095238095
     },
     {
@@ -201,12 +201,12 @@
     {
       "theme": "광통신",
       "proxies": "LUMA",
-      "strength_factor": -32.0436984805,
-      "return_3m": -32.0436984805,
+      "strength_factor": -32.0588210309,
+      "return_3m": -32.0588210309,
       "return_6m": null,
       "return_12m": null,
       "trend": "하락",
-      "trend_change": -29.9613257354,
+      "trend_change": -29.9764482857,
       "rs_score": 14.2857142857
     },
     {
@@ -232,5 +232,5 @@
       "rs_score": 4.7619047619
     }
   ],
-  "computed_at": "2026-11-27T23:17:31.517834"
+  "computed_at": "2026-11-28T22:03:36.122914"
 }
