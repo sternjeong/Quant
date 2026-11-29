@@ -35,8 +35,8 @@
       "phase": "A1",
       "label": "A1 · 저점 조정",
       "zone": "저점권",
-      "position_pct": 19.6825522886,
-      "roc_pct": -9.825829771,
+      "position_pct": 19.6720919188,
+      "roc_pct": -9.8153166671,
       "volume_ratio": 1.2265987492,
       "trend_up": false,
       "is_steep": false,
@@ -215,8 +215,8 @@
       "phase": "B1",
       "label": "B1 · 고점 조정 시작",
       "zone": "고점권",
-      "position_pct": 70.8024195135,
-      "roc_pct": -10.3424461377,
+      "position_pct": 70.8289262375,
+      "roc_pct": -10.3351615284,
       "volume_ratio": 0.8206076708,
       "trend_up": false,
       "is_steep": false,
@@ -275,8 +275,8 @@
       "phase": "B2",
       "label": "B2 · 하락",
       "zone": "중간",
-      "position_pct": 31.1545353893,
-      "roc_pct": -21.6890559796,
+      "position_pct": 31.1549048203,
+      "roc_pct": -21.6890829177,
       "volume_ratio": 1.5092634848,
       "trend_up": false,
       "is_steep": true,
@@ -330,5 +330,5 @@
       "guidance": "매수 관심 구간(코스톨라니가 '사라'고 한 저점 패닉 국면) — 단, 급락 진행 중이라 변동성 매우 높음."
     }
   ],
-  "computed_at": "2026-11-28T22:03:36.122914"
+  "computed_at": "2026-11-29T22:04:05.808188"
 }
