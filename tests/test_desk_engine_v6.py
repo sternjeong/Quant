@@ -324,12 +324,12 @@ def test_small_end_to_end(small):
 
 def test_resume_from_walk_and_layer_checkpoints_gives_same_outputs(small):
     d, _, _, _, saved, n_after = small
-    assert saved == ["layer_market.pkl", "walk_stock_base.pkl", "walk_stock_v5.pkl"]               # 끊길 때 끝난 걸음만 남았다
+    assert saved == ["layer_market.pkl", "walk_seconds.json", "walk_stock_base.pkl", "walk_stock_v5.pkl"]               # 끊길 때 끝난 걸음만 남았다
     assert n_after == 1                                                                            # 이어받을 때 긴 묶음 하나만 걸었다
     for name in ("results.json", "model.json", "REPORT.md", "cells_stock.json", "cells_market.json", "library_stock.csv", "library_market.csv"):
         a = (d / "o" / name).read_bytes()
         assert a == (d / "o2" / name).read_bytes() and a == (d / "o3" / name).read_bytes(), name
-    assert sorted(p.name for p in (d / "c").iterdir()) == ["layer_market.pkl", "layer_stock.pkl"]   # 층이 끝나면 걸음 저장은 지운다
+    assert sorted(p.name for p in (d / "c").iterdir()) == ["layer_market.pkl", "layer_stock.pkl", "walk_seconds.json"]   # 층이 끝나면 걸음 저장은 지운다
 
 
 def test_small_model_drives_live_forecast(small):

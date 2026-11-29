@@ -19,6 +19,7 @@
   ],
   "summary_from": "summary",
   "priority": 5,
-  "revision": 1,
-  "max_memory_mb": 4096
+  "revision": 2,
+  "max_memory_mb": 4096,
+  "max_runs": 500
 }
