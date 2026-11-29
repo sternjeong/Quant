@@ -75,6 +75,16 @@ def R1():
     return R3().R1()
 
 
+def NIGHT():
+    """계산 시간대(KST 0~8시) — 판정·계산과 무관한 실행 일정 규칙(2026-11-29 사용자 지시, 사전 등록 뒤에 더함)."""
+    return _load("desk_night", "research/jobs/desk-night/night.py")
+
+
+WALK_DEFAULT_SECONDS = {"market": 180, "industry": 1200, "stock": 1800}   # 걸음 하나의 예상 시간(기록이 없을 때, 넉넉히)
+LOAD_SECONDS = 420                                                        # 자료 읽기·점 만들기 예상 시간
+CLOCK = None                                                              # main 이 정한다(None 이면 시간대를 보지 않는다)
+
+
 def log(msg: str) -> None:
     print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
 
@@ -199,7 +209,22 @@ def run_layer(name: str, Ps: Optional[dict], ckpt: Optional[Path] = None, smoke:
             _save_pickle(wpath[tag], wkey[tag], w)
         log(f"{name} {tag} 걸음 끝: {time.time() - t0:.0f}초")
 
-    out = lab.walk6(name, Ps, progress=lambda tag, i, n: log(f"{name} {tag} 걸어 나가기 {i}/{n}"), done=done, on_walk=on_walk)
+    dpath = None if ck is None else ck / "walk_seconds.json"
+    secs = json.loads(dpath.read_text(encoding="utf-8")) if dpath is not None and dpath.exists() else {}
+    progress = lambda tag, i, n: log(f"{name} {tag} 걸어 나가기 {i}/{n}")  # noqa: E731
+    for t in lab.walk_tags(name):
+        if t in done:
+            continue
+        need = 1.2 * max([v for k, v in secs.items() if k.startswith(f"{name}:")], default=WALK_DEFAULT_SECONDS[name])
+        if CLOCK is not None:
+            CLOCK.check(need, f"{name} {t} 걸음")
+        t1 = time.time()
+        done[t] = lab.walk_one(Ps[t], t, progress)
+        secs[f"{name}:{t}"] = round(time.time() - t1, 1)
+        if dpath is not None:
+            dpath.write_text(json.dumps(secs), encoding="utf-8")
+        on_walk(t, done[t])
+    out = lab.merge6(name, done)
     del done
     eras = R1().ERAS[name]
     layer = {"cells": lab.score_layer6(P, out, eras, JUDGED_END, ALPHA), "scales": lab.scale_cells6(P, out, eras, JUDGED_END, ALPHA),
@@ -439,7 +464,16 @@ def main(argv=None) -> int:
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     Path(a.checkpoint).mkdir(parents=True, exist_ok=True)
-    res, layers, model = run(a.smoke, Path(a.checkpoint))
+    global CLOCK
+    night = NIGHT()
+    CLOCK = None if a.smoke else night.Clock()
+    try:
+        if CLOCK is not None:
+            CLOCK.check(LOAD_SECONDS, "자료 읽기")
+        res, layers, model = run(a.smoke, Path(a.checkpoint))
+    except night.Paused as e:
+        log(f"멈춤 — {e}")
+        return night.EXIT_PAUSED
     clean = R1()._clean
     res, model = clean(res), clean(model)
     lab = L6()
