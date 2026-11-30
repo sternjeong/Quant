@@ -20,6 +20,13 @@ import time
 from pathlib import Path
 from typing import Optional
 
+if __name__ == "__main__" and "--smoke" not in sys.argv[1:]:
+    # 코어·수치 계산 스레드 수는 numpy 를 읽기 전에 정해야 듣는다(늘 1개, KST 0~8시 2개까지 — desk-night/night.py)
+    _spec = importlib.util.spec_from_file_location("desk_night", Path(__file__).resolve().parents[1] / "desk-night" / "night.py")
+    sys.modules["desk_night"] = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(sys.modules["desk_night"])
+    sys.modules["desk_night"].setup(time.time())
+
 import numpy as np
 import pandas as pd
 
@@ -76,13 +83,13 @@ def R1():
 
 
 def NIGHT():
-    """계산 시간대(KST 0~8시) — 판정·계산과 무관한 실행 일정 규칙(2026-11-29 사용자 지시, 사전 등록 뒤에 더함)."""
+    """계산 자원·마감 규칙(늘 코어 1개, KST 0~8시 2개까지 — 2026-11-30 사용자 지시) — 판정·계산과 무관, 사전 등록 뒤에 더함."""
     return _load("desk_night", "research/jobs/desk-night/night.py")
 
 
 WALK_DEFAULT_SECONDS = {"market": 180, "industry": 1200, "stock": 1800}   # 걸음 하나의 예상 시간(기록이 없을 때, 넉넉히)
 LOAD_SECONDS = 420                                                        # 자료 읽기·점 만들기 예상 시간
-CLOCK = None                                                              # main 이 정한다(None 이면 시간대를 보지 않는다)
+CLOCK = None                                                              # main 이 정한다(None 이면 마감을 보지 않는다)
 
 
 def log(msg: str) -> None:
@@ -467,6 +474,9 @@ def main(argv=None) -> int:
     global CLOCK
     night = NIGHT()
     CLOCK = None if a.smoke else night.Clock()
+    if not a.smoke:
+        night.govern()
+        log(f"코어 {night.cores_at(time.time())}개로 시작(늘 1개, KST 0~8시 2개까지)")
     try:
         if CLOCK is not None:
             CLOCK.check(LOAD_SECONDS, "자료 읽기")

@@ -1,4 +1,4 @@
-"""판단 엔진 연구의 계산 시간대(KST 0~8시) — research/jobs/desk-night/night.py 와 6판 run.py 의 멈춤(종료 코드 3)."""
+"""판단 엔진 연구의 계산 자원(늘 코어 1개, KST 0~8시 2개까지)과 마감 멈춤(종료 코드 3) — desk-night/night.py, 6판 run.py."""
 
 from __future__ import annotations
 
@@ -36,31 +36,46 @@ def test_night_end_only_inside_window():
     assert night.night_end(_at(8, 0)) is None and night.night_end(_at(23, 59)) is None and night.night_end(_at(12)) is None
 
 
-def test_clock_respects_window_and_runner_deadline():
-    c = night.Clock(now=lambda: _at(7, 30), env={})
-    assert c.remaining() == pytest.approx(1800)
-    c.check(1700)
-    with pytest.raises(night.Paused):
-        c.check(1900)
-    d = night.Clock(now=lambda: _at(1, 0), env={"RESEARCH_JOB_DEADLINE_EPOCH": str(int(_at(2, 48)))})
-    assert d.remaining() == pytest.approx(108 * 60 - night.MARGIN_SECONDS)                  # 실행기 마감이 더 이르다
-    day = night.Clock(now=lambda: _at(13), env={})
-    assert day.remaining() == 0
-    with pytest.raises(night.Paused):
-        day.check()
-    assert night.Clock(ignore=True, now=lambda: _at(13), env={}).remaining() == float("inf")
+def test_cores_one_by_day_two_at_night():
+    assert night.cores_at(_at(1)) == 2 and night.cores_at(_at(7, 59)) == 2
+    assert night.cores_at(_at(8)) == 1 and night.cores_at(_at(13)) == 1 and night.cores_at(_at(23, 59)) == 1
+    env = {}
+    night.limit_threads(1, env)
+    assert env["OPENBLAS_NUM_THREADS"] == "1" and env["OMP_NUM_THREADS"] == "1"
 
 
-def test_v6_pauses_outside_window_before_loading(tmp_path, monkeypatch):
+def test_pin_restricts_affinity(monkeypatch):
+    calls = {}
+    monkeypatch.setattr(night, "ALL_CPUS", [0, 1])
+    monkeypatch.setattr(night.os, "listdir", lambda p: ["11", "12"])
+    monkeypatch.setattr(night.os, "sched_setaffinity", lambda tid, cpus: calls.__setitem__(tid, set(cpus)))
+    assert night.pin(1) == [0] and calls == {11: {0}, 12: {0}}
+    assert night.pin(2) == [0, 1] and calls[12] == {0, 1}
+    monkeypatch.setattr(night, "ALL_CPUS", [])
+    assert night.pin(1) == []
+
+
+def test_clock_follows_runner_deadline_any_hour():
+    d = night.Clock(now=lambda: _at(13), env={"RESEARCH_JOB_DEADLINE_EPOCH": str(int(_at(14)))})
+    assert d.remaining() == pytest.approx(3600 - night.MARGIN_SECONDS)                         # 낮에도 계산한다
+    d.check(3000)
+    with pytest.raises(night.Paused):
+        d.check(3600)
+    assert night.Clock(now=lambda: _at(13), env={}).remaining() == float("inf")
+    assert night.Clock(ignore=True, now=lambda: _at(13), env={"RESEARCH_JOB_DEADLINE_EPOCH": "1"}).remaining() == float("inf")
+
+
+def test_v6_pauses_when_deadline_too_close_before_loading(tmp_path, monkeypatch):
     run = _mod("desk_engine_v6", "research/jobs/desk-engine-v6/run.py")
-    monkeypatch.setattr(night, "Clock", _Day)
-    monkeypatch.setattr(run, "build_points", lambda smoke: pytest.fail("시간대 밖에서 자료를 읽음"))
+    monkeypatch.setattr(night, "Clock", _Late)
+    monkeypatch.setattr(night, "govern", lambda: None)
+    monkeypatch.setattr(run, "build_points", lambda smoke: pytest.fail("마감이 모자란데 자료를 읽음"))
     assert run.main(["--out", str(tmp_path / "o"), "--checkpoint", str(tmp_path / "c")]) == night.EXIT_PAUSED
     assert not (tmp_path / "o" / "results.json").exists()
     data = json.loads((ROOT / "research" / "jobs" / "desk-engine-v6" / "job.json").read_text(encoding="utf-8"))
-    assert data["resumable"] is True and data["max_runs"] >= 300                               # 낮 동안의 멈춤도 실행 횟수로 센다
+    assert data["resumable"] is True and data["max_runs"] >= 300
 
 
-class _Day(night.Clock):
+class _Late(night.Clock):
     def __init__(self):
-        super().__init__(now=lambda: _at(13), env={})
+        super().__init__(now=lambda: _at(13), env={"RESEARCH_JOB_DEADLINE_EPOCH": str(int(_at(13, 3)))})
