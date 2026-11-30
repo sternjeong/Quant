@@ -156,6 +156,14 @@ def test_page_can_edit_table_before_price_lookup_finishes(patched_session, monke
 
     holding_id = portfolio.add_holding("APPL", 10, 150., date(2024, 1, 1), thesis="원래 근거")
     other_id = portfolio.add_holding("APPL", 2, 200., date(2024, 2, 1))
+    # 화면은 매매 기록·계좌 이력 등 다른 core 모듈도 읽는다 — 모두 같은 임시 DB 로 보내야 앞서 돈 테스트 순서에 좌우되지 않는다
+    import sys
+    # core.db 가 다시 읽힌 적이 있으면 함수 객체가 달라서, 같은지가 아니라 어디서 온 get_session 인지로 찾는다
+    for mod in list(sys.modules.values()):
+        fn = getattr(mod, "get_session", None)
+        if getattr(mod, "__name__", "").startswith("core.") and getattr(fn, "__module__", None) == "core.db":
+            monkeypatch.setattr(mod, "get_session", portfolio.get_session)
+    monkeypatch.setattr(db, "get_session", portfolio.get_session)
     monkeypatch.setattr(db, "init_db", lambda: None)
     monkeypatch.setattr(ui_status, "render_status_header", lambda *_: None)
     monkeypatch.setattr(job_manager, "render_active_jobs_sidebar", lambda: None)
