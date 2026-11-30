@@ -1,0 +1,25 @@
+{
+  "id": "desk-engine-v8",
+  "title": "판단 엔진 8판 — 사건 확률(오를·15% 낙폭·시장 초과)을 후보(1판 앙상블·HARX6·ENS6·6판·7판)의 실현된 성적에 따라 잊으면서 섞은 동적 모형 평균이 1판 앙상블보다 3개월 수익 분포·15% 낙폭 확률·시장 초과 확률을 잘 맞혔나(1~7판과 같은 자료·같은 점, 6·7판·같은 무게 평균과도 비교)",
+  "entrypoint": "research/jobs/desk-engine-v8/run.py",
+  "args": [],
+  "timeout_seconds": 9000,
+  "max_attempts": 3,
+  "resumable": true,
+  "outputs": [
+    "results.json",
+    "REPORT.md",
+    "model.json",
+    "cells_market.json",
+    "cells_industry.json",
+    "cells_stock.json",
+    "library_market.csv",
+    "library_industry.csv",
+    "library_stock.csv"
+  ],
+  "summary_from": "summary",
+  "priority": 5,
+  "revision": 1,
+  "max_memory_mb": 4096,
+  "max_runs": 500
+}
