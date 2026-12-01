@@ -2,8 +2,8 @@
   "regime": "중립/혼조",
   "regime_status": "ok",
   "regime_reason": null,
-  "total_score": 3.413822132895749,
-  "raw_total_score": 3.413822132895749,
+  "total_score": 1.669036481785711,
+  "raw_total_score": 1.669036481785711,
   "coverage": 1.0,
   "signals_available": 4,
   "signals_total": 4,
@@ -25,57 +25,57 @@
     "drawdown": {
       "status": "ok",
       "weight": 25.0,
-      "score": -8.336177867104249,
+      "score": -7.580963518214287,
       "reason": null
     },
     "breadth": {
       "status": "ok",
       "weight": 25.0,
-      "score": 11.749999999999998,
+      "score": 9.249999999999998,
       "reason": null
     }
   },
   "trend_position": {
     "score": -25.0,
     "above_200sma": false,
-    "close": 7297.490234375,
-    "sma200": 7354.270961914062,
-    "pct_vs_sma200": -0.7720782635439405
+    "close": 7344.72998046875,
+    "sma200": 7356.830812988282,
+    "pct_vs_sma200": -0.16448431161646404
   },
   "ma_cross": {
     "score": 25.0,
     "golden_cross": true,
-    "sma50": 7595.72140625,
-    "sma200": 7354.270961914062
+    "sma50": 7589.606005859375,
+    "sma200": 7356.830812988282
   },
   "drawdown": {
-    "score": -8.336177867104249,
-    "drawdown_pct": -6.6689422936834,
+    "score": -7.580963518214287,
+    "drawdown_pct": -6.06477081457143,
     "is_bear_market_drawdown": false,
     "week52_high": 7818.93017578125
   },
   "breadth": {
-    "score": 11.749999999999998,
-    "pct_above_200sma": 59.4,
+    "score": 9.249999999999998,
+    "pct_above_200sma": 57.4,
     "is_overheated": false,
     "status": "ok",
     "coverage": 0.9940357852882704,
     "n_total": 503,
-    "n_above": 297,
+    "n_above": 287,
     "n_data_ok": 500
   },
   "short_term": {
     "1개월": {
-      "regime": "약세장",
-      "period_return_pct": -5.765636626383985,
+      "regime": "중립/혼조",
+      "period_return_pct": -4.865818301892966,
       "window_days": 21
     },
     "3개월": {
-      "regime": "약세장",
-      "period_return_pct": -5.371919559742999,
+      "regime": "중립/혼조",
+      "period_return_pct": -4.441893462480506,
       "window_days": 63
     }
   },
   "benchmark_ticker": "^GSPC",
-  "computed_at": "2026-11-29T22:04:05.808188"
+  "computed_at": "2026-12-01T05:35:57.231962"
 }
