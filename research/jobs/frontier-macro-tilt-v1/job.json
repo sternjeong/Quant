@@ -1,0 +1,19 @@
+{
+  "id": "frontier-macro-tilt-v1",
+  "title": "[프런티어] 거시 국면(장단기 금리차·인플레)으로 고른 팩터 기울이기가 고정 기울이기를 이기나 — 팔지 않는 적립 1963~2024(사전 등록)",
+  "entrypoint": "research/jobs/frontier-macro-tilt-v1/run.py",
+  "args": [],
+  "timeout_seconds": 3600,
+  "max_attempts": 3,
+  "resumable": true,
+  "outputs": [
+    "results.json",
+    "REPORT.md"
+  ],
+  "summary_from": "verdicts",
+  "priority": 120,
+  "revision": 1,
+  "max_memory_mb": 1500,
+  "max_disk_mb": 512,
+  "max_runs": 40
+}
