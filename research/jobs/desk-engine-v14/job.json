@@ -1,0 +1,25 @@
+{
+  "id": "desk-engine-v14",
+  "title": "판단 엔진 14판 — 10판(6판 + 이론 낙폭 확률)의 업종·종목 낙폭·시장 초과 확률을 그 날짜까지 결과가 난 점들의 실제 빈도에 맞게 로짓 절편 하나(층·기간·사건마다, 확장 창)로 걸어 나가며 다시 맞춘 것이 1판 앙상블보다 3개월 수익 분포·15% 낙폭 확률·시장 초과 확률을 잘 맞혔나(1~13판과 같은 자료·같은 점, 10판·6판과도 비교)",
+  "entrypoint": "research/jobs/desk-engine-v14/run.py",
+  "args": [],
+  "timeout_seconds": 9000,
+  "max_attempts": 3,
+  "resumable": true,
+  "outputs": [
+    "results.json",
+    "REPORT.md",
+    "model.json",
+    "cells_market.json",
+    "cells_industry.json",
+    "cells_stock.json",
+    "library_market.csv",
+    "library_industry.csv",
+    "library_stock.csv"
+  ],
+  "summary_from": "summary",
+  "priority": 5,
+  "revision": 1,
+  "max_memory_mb": 4096,
+  "max_runs": 500
+}
