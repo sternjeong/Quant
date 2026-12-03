@@ -1,7 +1,7 @@
 """판단판 만들기 — 시장·내 포트폴리오·보유·관심 종목의 앞으로 1·3·6·12개월 분포와 사건 확률을 계산해 저장한다.
 
 보유 종목·현금·관심 종목은 DB 에서, 가격은 가격 저장소(없으면 받아서)에서 읽고, 검증 연구 모형(core/decision_desk.py 의
-MODEL_STUDY, 기본 desk-engine-v1)으로 계산해
+MODEL_STUDY, desk-engine-v10)으로 계산해
 data/decision_desk/latest.json 에 쓴다(관제 센터 '판단판' 화면이 읽는다). 같은 날 같은 자산의 예측은 history.jsonl 에 한 번만
 덧붙여 나중에 실제 결과와 맞춰 볼 수 있게 한다. 매수·매도를 정해 주지 않고, 주문·챔피언 전략·아침 메시지는 건드리지 않는다.
 
@@ -61,6 +61,22 @@ def load_prices(tickers: list) -> tuple:
         if not last.empty:
             closes[t] = float(last.iloc[-1])
     return prices, closes
+
+
+def load_vix() -> Optional[pd.Series]:
+    """VIX 종가 → ln 일 단위 변동성(10판 시장 층 입력). 못 받으면 None(시장 층은 VIX 를 '모름'으로 계산)."""
+    from core.market_data import get_price_history
+
+    try:
+        df = get_price_history("^VIX", start=(date.today() - timedelta(days=366 * HISTORY_YEARS)).isoformat(), interval="1d")
+        close = df["Close"]
+    except Exception:  # noqa: BLE001
+        return None
+    if isinstance(close, pd.DataFrame):
+        close = close.iloc[:, 0]
+    idx = pd.DatetimeIndex(close.index)
+    close.index = (idx.tz_localize(None) if idx.tz is not None else idx).normalize()
+    return dd.vix_log(close[~close.index.duplicated(keep="last")].sort_index())
 
 
 def crash_lines() -> list:
@@ -132,7 +148,8 @@ def main(argv=None) -> int:
     tickers = list(dict.fromkeys([dd.MARKET_TICKER] + held + [t.upper() for t in watch] + list(EXTRA)))
     model = dd.load_model(Path(a.model_dir))
     prices, closes = load_prices(tickers) if model is not None else ({}, {})
-    snap = dd.build_snapshot(model, prices, closes, holdings, list(watch) + list(EXTRA), cash, crash_lines())
+    lvix = load_vix() if dd.uses_vix(model) else None
+    snap = dd.build_snapshot(model, prices, closes, holdings, list(watch) + list(EXTRA), cash, crash_lines(), lvix=lvix)
     snap["live_score"] = dd.score_history(dd.read_history(Path(a.out_dir)), prices)
     print("\n".join(summary_lines(snap)))
     if a.dry_run:
