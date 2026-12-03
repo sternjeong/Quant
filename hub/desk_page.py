@@ -189,6 +189,15 @@ HOW_TO_V3 = (
 )
 
 
+HOW_TO_V10 = (
+    ("10판 모형으로 읽는 중", "이 판단판은 검증 연구 desk-engine-v10 의 모형(V10)을 읽습니다(2026-12-03 사용자 결정으로 1판에서 바꿈). 수익 범위·오를 확률·시장을 이길 확률은 6판"
+     "(기간별 변동성 회귀, 시장은 VIX 도 씀) 그대로이고, 15% 이상 빠질 확률만 6판 값과 수익 분포에서 계산한 이론 낙폭 확률을 반반 섞습니다. 표의 '1판' 열은 같은 자리에서 다시 "
+     "계산한 1판 앙상블 값이고, 두 값은 실전 기록에 함께 남아 나중에 실제 결과로 비교됩니다. '1판 대비' 등급은 그 칸에서 10판이 과거에 1판보다 더 잘 맞았는지입니다"
+     "(검증 결과: 시장·업종·종목의 3개월 수익 범위와 시장 3개월 낙폭 확률 4칸 통과, 업종·종목 낙폭 확률과 시장을 이길 확률은 통과 없음). VIX 를 받지 못한 날에는 시장 층이 VIX 없이 계산합니다."),
+)
+HOW_TO_BY_LAB = {"desk-engine-lab/v3": HOW_TO_V3, "desk-engine-lab/v10": HOW_TO_V10}
+
+
 def live_score_block(ls: Optional[dict]) -> str:
     """실전 기록 채점: 기간이 지난 예측의 범위 적중률과 사건 확률 대 실제 빈도."""
     if not ls:
@@ -227,6 +236,8 @@ def render_body(data: dict) -> str:
     parts.append(ui.verdict("info", f"기준일 {snap.get('asof', '—')}", sub))
     if model.get("smoke"):
         parts.append(ui.callout("가짜 자료로 만든 시험용 모형입니다. 숫자에 뜻이 없습니다.", icon="⚠", tone="warn"))
+    if model.get("vix_known") is False:
+        parts.append(ui.note("오늘은 VIX 를 받지 못해 시장(SPY) 줄을 VIX 없이 계산했습니다."))
     parts.append(ui.callout(E(snap.get("note", dd.NOTE)) + " 괄호 안은 과거 평균입니다.", icon="ℹ"))
     parts.append(ui.section("시장 (SPY)", asset_block(snap["market"], open_=True)))
     if snap.get("crash"):
@@ -240,6 +251,6 @@ def render_body(data: dict) -> str:
         parts.append(ui.section(f"관심 종목 {len(snap['watch'])}", "".join(asset_block(sh) for sh in snap["watch"])))
     if snap.get("live_score"):
         parts.append(ui.section("실전 기록 (이 화면이 낸 예측의 채점)", live_score_block(snap["live_score"])))
-    how = HOW_TO + (HOW_TO_V3 if model.get("compare") else ())
+    how = HOW_TO + (HOW_TO_BY_LAB.get(model.get("lab_version"), ()) if model.get("compare") else ())
     parts.append(ui.section("읽는 법", ui.kv_table((k, E(v)) for k, v in how)))
     return "".join(parts)

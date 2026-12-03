@@ -74,8 +74,7 @@ def _snap(w):
 
 
 # ---------------------------------------------------------------- 설정·엔진 고르기
-def test_default_setting_is_v1():
-    assert dd.MODEL_STUDY == "desk-engine-v1" and dd.MODEL_DIR.name == "desk-engine-v1"
+def test_default_lab_version_is_v1():
     assert dd.DEFAULT_LAB_VERSION == "desk-engine-lab/v1"
 
 

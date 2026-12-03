@@ -1,3 +1,10 @@
+## 2026-12-03 판단판 엔진 1판 → 10판 교체(사용자 결정)
+
+- 결정: 사용자가 '10판으로 판단판 엔진 교체 진행해줘'(12-03). `core/decision_desk.py` MODEL_STUDY = desk-engine-v10. 근거: 1~15판 중 미리 고정한 기준을 채운 가장 나은 판(4/8 BEATS_V1, `research/frontier/postmortems/desk-engine-v15.md` 4절).
+- 구현: 엔진표에 `desk-engine-lab/v10` 추가(`_predict_v10` = 6판 실시간 경로 `forecast_live6` → `v10_live`, 같은 자리 ENS1 기록). 서고 읽기는 (표, 층 설정)을 받아 묶음(짧은·긴)마다 만든다. 시장 층 VIX: `scripts/decision_desk.py` 가 ^VIX 를 받아 `build_snapshot(lvix=...)` 로 넘김, 못 받으면 VIX 없이 계산하고 화면에 알림. 화면 '읽는 법'에 10판 설명, 설명서 판단판 항목 3곳 갱신(verified 12-03).
+- 검증: 실제 VM 모형(data/research_results/desk-engine-v10)으로 `--tickers NVDA,AAPL,XLK --dry-run` 완주(VIX 받음, 시장 층은 업종 서고를 빌림). tests/test_decision_desk_v10.py 6 + 판단판·설명서 테스트 65 통과(/opt/quant/.venv).
+- 남은 것: 배포 뒤 첫 아침(화~토 08:05) 판단판이 10판으로 만들어졌는지 확인. 실전 기록에 10판과 1판이 나란히 쌓인다.
+
 ## 2026-12-01 판단 엔진 15판 결과 — 목표(1~15판) 마침, 판단판 후보 정리
 
 - 15판 결과(d002817, 12-01 16:40~18:02 KST): **4/8 BEATS_V1**(10판과 같은 칸). 교체 제안함·**10판보다 15판 권하지 않음**(10판 대비 평균 −0.004, 가장 나쁜 −0.015 = 업종·종목 낙폭 63일). 자동 반영 아님.

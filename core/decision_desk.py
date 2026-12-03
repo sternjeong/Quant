@@ -3,9 +3,11 @@
 매수·매도를 정해 주지 않는다. 사용자가 스스로 판단할 때 볼 숫자(분포, 오를 확률, 15% 이상 빠질 확률, 시장을 이길 확률)와
 그 숫자가 과거에 얼마나 맞았는지(근거 등급)를 낸다. 예측은 검증 연구가 만든 모형
 (data/research_results/<MODEL_STUDY>/model.json + library_*.csv)을 그 모형의 lab_version 에 맞는 연구 공용 코드로 읽어 계산한다.
-어느 모형을 읽을지는 MODEL_STUDY 한 곳에서 정한다(기본 desk-engine-v1 — 자동으로 바뀌지 않는다):
-  desk-engine-lab/v1 → research/jobs/desk-engine-lab/lab.py (1판 앙상블 ENS)
-  desk-engine-lab/v3 → research/jobs/desk-engine-lab-v3/lab.py (3판 V3, 같은 자리에서 1판 앙상블 ENS1 도 함께 계산·기록)
+어느 모형을 읽을지는 MODEL_STUDY 한 곳에서 정한다(desk-engine-v10 — 사용자 결정 2026-12-03, 자동으로 바뀌지 않는다):
+  desk-engine-lab/v1  → research/jobs/desk-engine-lab/lab.py (1판 앙상블 ENS)
+  desk-engine-lab/v3  → research/jobs/desk-engine-lab-v3/lab.py (3판 V3, 같은 자리에서 1판 앙상블 ENS1 도 함께 계산·기록)
+  desk-engine-lab/v10 → research/jobs/desk-engine-lab-v10/lab.py (10판 V10 = 6판 분위수·확률 + 낙폭 확률만 6판과 이론 낙폭 확률 반반,
+                         같은 자리에서 ENS1 도 함께 계산·기록. 시장 층은 VIX 를 쓴다 — 못 받으면 '모름'으로 둔다)
 주문·챔피언 전략·아침 메시지와 연결되어 있지 않다. 이 모듈은 받은 가격으로 계산만 한다(가격 받기·DB 읽기는 scripts/decision_desk.py).
 """
 
@@ -23,8 +25,8 @@ import numpy as np
 import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# 판단판이 읽는 모형 — 이 한 줄이 설정이다. 3판으로 바꾸려면 "desk-engine-v3"(사용자 확인 뒤 별도 커밋). 자동 전환 없음.
-MODEL_STUDY = "desk-engine-v1"
+# 판단판이 읽는 모형 — 이 한 줄이 설정이다. 사용자 확인 뒤 별도 커밋으로만 바꾼다(2026-12-03: 1판 → 10판). 자동 전환 없음.
+MODEL_STUDY = "desk-engine-v10"
 MODEL_DIR = PROJECT_ROOT / "data" / "research_results" / MODEL_STUDY
 OUT_DIR = PROJECT_ROOT / "data" / "decision_desk"
 SNAPSHOT_NAME = "latest.json"
@@ -65,6 +67,31 @@ def lab3():
     sys.modules[name] = mod
     spec.loader.exec_module(mod)
     return mod
+
+
+def lab10():
+    """10판 연구 공용 모듈(6판·3판·2판·1판 모듈을 같은 이름으로 불러 쓴다)."""
+    name = "desk_engine_lab_v10"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, PROJECT_ROOT / "research" / "jobs" / "desk-engine-lab-v10" / "lab.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def uses_vix(model: Optional[dict]) -> bool:
+    """어느 층이든 VIX 입력(vgap)을 쓰는 모형인가(10판 시장 층)."""
+    return bool(model) and any("vgap" in ((layer.get("short") or {}).get("hx") or []) for layer in model.get("layers", {}).values())
+
+
+def vix_log(close: Optional[pd.Series]) -> Optional[pd.Series]:
+    """VIX 종가(날짜 색인) → 6판이 쓰는 ln 일 단위 변동성. 비었으면 None."""
+    if close is None or close.dropna().empty:
+        return None
+    v = lab10().L6.vix_log_daily(close)
+    return v if len(v) else None
 
 
 # ---------------------------------------------------------------- 재무(3판 종목 층의 FUND 전문가)
@@ -140,10 +167,30 @@ def _predict_v3(model: dict, layer: str, s: pd.Series, mlp: Optional[pd.Series],
             "q_v1": f["q"]["ENS1"], "p_v1": f["p"]["ENS1"], "fx_known": int(np.isfinite(st.get("fx") or [math.nan]).sum())}
 
 
-# lab_version → (서고 읽기, 자산 하나 예측). 4판을 붙일 때는 여기에 한 줄 더한다.
+def _predict_v10(model: dict, layer: str, s: pd.Series, mlp: Optional[pd.Series], ticker: str) -> Optional[dict]:
+    """10판: 분위수 = 6판, 확률 = V10(낙폭만 6판과 이론 낙폭 확률 반반), 바탕 = CLIM, 비교 = ENS1. 시장 층은 model['lvix'](없으면 모름)."""
+    m = lab10()
+    L = model["layers"][layer]
+    st = m.L6.latest_state6(s, mlp if len(L["short"]["feats"]) > len(m.V.OWN) else None, model.get("lvix"))
+    if st is None:
+        return None
+    blibs = model["libs"].get(L.get("borrow_library_layer") or "")
+    f = m.L6.forecast_live6(model["libs"][layer], L, st, blibs)
+    _, p10 = m.v10_live(f["q"]["V6"], f["p"]["V6"])
+    return {"n": f["n"], "q": f["q"]["V6"], "q_base": f["q"]["CLIM"], "p": p10, "p_base": f["p"]["CLIM"],
+            "q_v1": f["q"]["ENS1"], "p_v1": f["p"]["ENS1"]}
+
+
+def _libs_v10(df: pd.DataFrame, layer: dict) -> dict:
+    """10판(6판) 서고 표 → 묶음(짧은·긴)마다의 서고."""
+    return {t: lab10().L6.library_from_frame6(df, list(layer[t]["hx"])) for t in ("short", "long")}
+
+
+# lab_version → (서고 읽기(표, 층 설정), 자산 하나 예측). 새 판을 붙일 때는 여기에 한 줄 더한다.
 ENGINES = {
-    "desk-engine-lab/v1": (lambda df: lab().library_from_frame(df), _predict_v1),
-    "desk-engine-lab/v3": (lambda df: lab3().library_from_frame3(df), _predict_v3),
+    "desk-engine-lab/v1": (lambda df, layer: lab().library_from_frame(df), _predict_v1),
+    "desk-engine-lab/v3": (lambda df, layer: lab3().library_from_frame3(df), _predict_v3),
+    "desk-engine-lab/v10": (_libs_v10, _predict_v10),
 }
 DEFAULT_LAB_VERSION = "desk-engine-lab/v1"     # lab_version 이 없는 옛 모형
 
@@ -169,7 +216,7 @@ def load_model(model_dir: Path = MODEL_DIR, fund_store_dir: Optional[Path] = Non
         for name, layer in model["layers"].items():
             df = pd.read_csv(Path(model_dir) / layer["library"])
             if len(df) >= lab().MIN_LIB:
-                libs[name] = eng[0](df)
+                libs[name] = eng[0](df, layer)
     except (OSError, ValueError, KeyError):
         return None
     if not libs:
@@ -320,8 +367,8 @@ def portfolio_series(positions: list, prices: dict) -> tuple:
 
 
 def build_snapshot(model: Optional[dict], prices: dict, closes: dict, holdings: list, watch: list, cash: float = 0.0,
-                   crash_lines: Optional[list] = None, now: Optional[datetime] = None) -> dict:
-    """판단판 한 장. prices = {티커: 로그 수정 종가}, closes = {티커: 마지막 종가}."""
+                   crash_lines: Optional[list] = None, now: Optional[datetime] = None, lvix: Optional[pd.Series] = None) -> dict:
+    """판단판 한 장. prices = {티커: 로그 수정 종가}, closes = {티커: 마지막 종가}, lvix = ln 일 단위 VIX(VIX 를 쓰는 모형만)."""
     now = now or datetime.now(timezone.utc)
     snap: dict = {"generated_at": now.isoformat(timespec="seconds"), "note": NOTE, "crash": crash_lines or [], "market": None,
                   "portfolio": None, "positions": [], "watch": [], "model": None}
@@ -333,6 +380,9 @@ def build_snapshot(model: Optional[dict], prices: dict, closes: dict, holdings: 
     snap["model"] = {"study": model.get("study"), "data_end": model.get("data_end"), "lab_version": model.get("lab_version"),
                      "smoke": bool(model.get("smoke")),
                      "grades": {name: {k: c.get("grade") for k, c in layer["cells"].items()} for name, layer in model["layers"].items()}}
+    if uses_vix(model):
+        model = {**model, "lvix": lvix}
+        snap["model"]["vix_known"] = lvix is not None
     if side_by_side(model):
         snap["model"]["compare"] = "ENS1"
         snap["model"]["grades_vs_v1"] = {name: {k: c.get("grade_vs_v1") for k, c in layer["cells"].items()}
