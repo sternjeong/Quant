@@ -1,0 +1,291 @@
+"""desk-engine-v21 — 업종 낙폭 확률의 폭을 시장 층 국면 배율로(lab v21)의 성질(w 는 기준일까지의 자료만·결정 계수와 같음·
+k̃ 는 직전 시장 기준일만으로 정규화·같은 기준일만 씀·k̃ = 1 이면 BAR10·입력을 모르면 10판 그대로, V21 은 낙폭만 바뀜, 실시간 경로가 같은 계산), 사전 등록 상수·job.json, 판정·제안 규칙(10판과 견줌),
+작은 가짜 층으로 전 경로·체크포인트 이어받기·실시간 모형, 장부.
+
+스모크 전체 실행은 여기서 돌리지 않는다."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+STUDY = "desk-engine-v21"
+
+
+def _mod(name, rel):
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, ROOT / rel)
+    m = importlib.util.module_from_spec(spec)
+    sys.modules[name] = m
+    spec.loader.exec_module(m)
+    return m
+
+
+lab6 = _mod("desk_engine_lab_v6", "research/jobs/desk-engine-lab-v6/lab.py")
+lab10 = _mod("desk_engine_lab_v10", "research/jobs/desk-engine-lab-v10/lab.py")
+lab = _mod("desk_engine_lab_v21", "research/jobs/desk-engine-lab-v21/lab.py")
+run6 = _mod("desk_engine_v6", "research/jobs/desk-engine-v6/run.py")
+run20 = _mod("desk_engine_v20", "research/jobs/desk-engine-v20/run.py")
+run = _mod("desk_engine_v21", f"research/jobs/{STUDY}/run.py")
+t6 = _mod("desk_engine_v6_tests", "tests/test_desk_engine_v6.py")       # 가짜 자료 만들기(_panel·_lvix·_layers)만 빌려 쓴다
+
+
+def test_constants_and_job_json():
+    from core.research_jobs import validate_job
+
+    assert run.FAMILY == run20.FAMILY == run6.FAMILY and run.ALPHA == 0.05 / 8 and run.LABELS == run6.LABELS
+    assert (run.JUDGED_END, run.DATA_END) == (run20.JUDGED_END, run20.DATA_END)
+    assert (run.SWITCH_MIN_PASS, run.SWITCH_WORST, run.PREFER_WORST_VS_V6) == (run20.SWITCH_MIN_PASS, run20.SWITCH_WORST, run20.PREFER_WORST_VS_V6)
+    assert (lab.BETA_WIN, lab.BETA_MIN, lab.HIST_SHORT, lab.HIST_SHORT_MIN, lab.HIST_LONG, lab.HIST_LONG_MIN) == (252, 200, 21, 15, 252, 200)
+    assert (lab.NORM_WIN, lab.NORM_MIN, lab.K_LO, lab.K_HI) == (60, 24, 0.5, 2.0)
+    assert lab.MODELS21 == lab10.MODELS10 + ("REG21", "V21") and (lab.I_V10, lab.I_REG21, lab.I_V21) == (13, 14, 15)
+    data = json.loads((ROOT / "research" / "jobs" / STUDY / "job.json").read_text(encoding="utf-8"))
+    job, err = validate_job(data, STUDY, ROOT)
+    assert not err and job is not None and data["resumable"] is True and data["max_runs"] >= 300
+    assert {"results.json", "REPORT.md", "model.json", "cells_market.json", "cells_industry.json", "cells_stock.json"} <= set(data["outputs"])
+
+
+# ---------------------------------------------------------------- 국면 입력
+def _two():
+    rng = np.random.default_rng(1)
+    idx = pd.bdate_range("2001-01-01", periods=600)
+    rm = rng.normal(0, 0.01, len(idx))
+    ra = 1.3 * rm + rng.normal(0, 0.006, len(idx))
+    mlp = pd.Series(np.cumsum(rm), index=idx)
+    mlp.iloc[0] = 0.0
+    ind = pd.DataFrame({"X": np.expm1(ra), "Y": np.expm1(0.5 * rm)}, index=idx)
+    return idx, mlp, ind
+
+
+def test_share_is_r_squared_and_never_looks_ahead():
+    idx, mlp, ind = _two()
+    date = np.array([idx[150], idx[400], idx[599], idx[400]], dtype="datetime64[ns]")
+    asset = np.array([0, 0, 0, 1])
+    w = lab.share_inputs(ind, mlp, ["X", "Y"], asset, date)
+    assert np.isnan(w[0])                                                                           # 252일 창에 200일 미만
+    rm, ra = mlp.diff(), np.log1p(ind["X"])
+    s = slice(400 - 251, 401)
+    want = np.corrcoef(ra.iloc[s], rm.iloc[s])[0, 1] ** 2
+    assert math.isclose(w[1], want, rel_tol=1e-9) and 0.6 < w[1] < 0.95
+    assert math.isclose(w[3], 1.0, rel_tol=1e-6)                                                    # 시장과 똑같이 움직이면 1
+    late = ind.copy()
+    late.iloc[401:] *= 5.0                                                                          # 기준일 뒤 자료를 바꿔도 그대로
+    assert np.allclose(lab.share_inputs(late, mlp, ["X", "Y"], asset[:2], date[:2]), w[:2], equal_nan=True)
+    assert np.isnan(lab.share_inputs(ind, mlp, ["Z"], np.array([0]), date[:1])).all()
+
+
+def _mq(idx, mlp, every=10, scale=None):
+    """시장 기준일(every 일마다)과 그날 과거 변동성에 맞춘 6판 분위수(폭 = scale·√h·σ_hist)."""
+    md = np.asarray(idx[260::every], dtype="datetime64[ns]")
+    sh = lab.market_hist_sigma(mlp, md)
+    sc = np.ones(len(md)) if scale is None else scale
+    s = sc[:, None] * np.sqrt(np.asarray(lab.HORIZONS, float))[None, :] * sh[:, None]
+    mq = np.zeros((len(md), lab.H, 5))
+    mq[:, :, 0], mq[:, :, 4] = -lab.L10.Z90 * s, lab.L10.Z90 * s
+    return md, mq
+
+
+def test_market_ratio_normalises_by_past_origins_only():
+    idx, mlp, _ = _two()
+    rm = mlp.diff()
+    md, _ = _mq(idx, mlp)
+    want = math.exp((math.log(rm.iloc[260 - 20:261].std()) + math.log(rm.iloc[260 - 251:261].std())) / 2)
+    assert math.isclose(lab.market_hist_sigma(mlp, md[:1])[0], want, rel_tol=1e-9)
+    sc = np.ones(len(md))
+    sc[30] = 1.5
+    sc[31] = 5.0
+    mq2 = _mq(idx, mlp, scale=sc)[1]
+    d, kt = lab.market_ratio(md[::-1].copy(), mq2[::-1].copy(), mlp)                                 # 순서와 무관
+    assert np.array_equal(d, md) and np.isnan(kt[:lab.NORM_MIN]).all() and np.allclose(kt[lab.NORM_MIN:30], 1.0)
+    assert np.allclose(kt[30], 1.5) and np.allclose(kt[31], lab.K_HI)                              # 직전 기준일 중앙값(1)으로 나누고 2 로 자름
+    _, kt2 = lab.market_ratio(md[:31], mq2[:31], mlp)                       # 뒤 기준일을 몰라도 같다
+    assert np.allclose(kt2, kt[:31], equal_nan=True)
+    got = lab.ratio_at(np.array([md[30], md[30] + np.timedelta64(1, "D"), md[-1] + np.timedelta64(30, "D")]), d, kt)
+    assert np.allclose(got[0], 1.5) and np.isnan(got[1:]).all()                                     # 같은 날만
+
+
+def test_regime_sigma_reduces_to_bar10_when_ratio_is_one():
+    s6 = np.full((3, lab.H), 0.1)
+    w = np.array([0.6, 0.6, np.nan])
+    kt = np.stack([np.ones(lab.H), np.full(lab.H, 1.5), np.ones(lab.H)])
+    sr = lab.regime_sigma(s6, w, kt)
+    assert np.allclose(sr[0], 0.1) and np.allclose(sr[1], 0.1 * math.sqrt(0.6 * 2.25 + 0.4)) and np.isnan(sr[2]).all()
+    mu = np.full(lab.H, 0.01)
+    q = np.stack([mu - lab.L10.Z90 * 0.1, mu, mu, mu, mu + lab.L10.Z90 * 0.1], axis=-1)
+    assert np.allclose(lab.factor_dd(mu, sr[0]), lab.L10.barrier_dd(q)) and (lab.factor_dd(mu, sr[1]) >= lab.factor_dd(mu, sr[0])).all()
+
+
+def _verdict(label="BEATS_V1", skill=0.01, vs10=0.001, v10_label="BEATS_V1"):
+    return {"label": label, "skill": skill, "skill_vs_v10": vs10, "skill_vs_v6": 0.0, "v10_label": v10_label, "v6_label": label,
+            "v5_label": label, "v3_label": label}
+
+
+def test_switch_and_prefer_advice_compares_with_v10():
+    v = {f"K{i}": _verdict() for i in range(4)} | {f"F{i}": _verdict("FAIL", 0.0, 0.0, "FAIL") for i in range(4)}
+    a = run.switch_advice(v)
+    assert a["propose_switch"] and a["prefer_v21_over_v10"] and (a["n_pass"], a["n_pass_v10"], a["n_judged"]) == (4, 4, 8)
+    assert not run.switch_advice(v | {"F0": _verdict("FAIL", -0.006, 0.0, "FAIL")})["propose_switch"]
+    assert not run.switch_advice(v | {"F0": _verdict("FAIL", 0.0, -0.006, "FAIL")})["prefer_v21_over_v10"]
+    assert not run.switch_advice(v | {"F0": _verdict("FAIL", 0.0, 0.0, "BEATS_V1")})["prefer_v21_over_v10"]
+    zero = {k: dict(x, skill_vs_v10=0.0) for k, x in v.items()}
+    assert not run.switch_advice(zero)["prefer_v21_over_v10"]                                      # 10판과 똑같으면 권하지 않는다(평균 > 0)
+
+
+def test_verdicts_read_every_compare_key():
+    stub = {"skill": 0.01, "p": 0.001, "grade": "강함", "evaluable": True, "eras": {"A": {"skill": 0.01}, "B": {"skill": 0.02}}}
+    cells = {"cells": {cell: {nm: dict(stub) for nm, _, _ in lab.COMPARES} for _, _, cell in run.FAMILY}}
+    v = run.verdicts_of({"market": cells, "industry": cells, "stock": cells})
+    assert all(x["label"] == "BEATS_V1" and x["v10_label"] == "BEATS_V1" and x["skill_vs_reg"] == 0.01 and x["reg_skill_vs_bar"] == 0.01 for x in v.values())
+
+
+# ---------------------------------------------------------------- 작은 가짜 층
+@pytest.fixture(scope="module")
+def sets():
+    m, assets = t6._panel()
+    lv = t6._lvix(m)
+    with lab6.extended_frames6(lv):
+        _, _, mkt, stock = t6._layers()
+    s_stock = lab6.variants("stock", stock)
+    s_mkt = lab6.variants("market", mkt, s_stock)
+    walks = {t: lab.walk_one(s_mkt[t], t) for t in lab6.walk_tags("market")}
+    om = lab.extend21(lab6.merge6("market", walks), s_mkt["base"])
+    ind = pd.DataFrame({k: np.expm1(lp.diff()) for k, lp in assets.items()})
+    fr = {"mlp": m, "ind": ind}
+    market = {"mq": {"date": s_mkt["base"]["date"], "q": om["FQ"][:, lab.I_V6].astype(np.float32)}}
+    return {"market": s_mkt, "stock": s_stock, "om": om, "fr": fr, "mk": market}
+
+
+def test_extend21_changes_only_drawdown_with_regime_inputs(sets):
+    """종목 가짜 층을 업종처럼 써서(자산 일 수익 = 업종 표) 국면 경로를 돈다."""
+    s = sets["stock"]
+    P = s["base"]
+    walks = {t: lab.walk_one(s[t], t) for t in lab6.walk_tags("stock")}
+    base = lab6.merge6("stock", walks)
+    ctx = run.industry_ctx(s, sets["fr"], sets["mk"])
+    assert set(ctx) == {"w", "kt"} and np.isfinite(ctx["w"]).any() and ((ctx["w"][np.isfinite(ctx["w"])] >= 0) & (ctx["w"][np.isfinite(ctx["w"])] <= 1)).all()
+    same = np.isin(P["date"], sets["mk"]["mq"]["date"])
+    assert same.any() and (~same).any() and np.isnan(ctx["kt"][~same]).all()                      # 같은 기준일이 없으면 배율 없음
+    o = lab.extend21(base, P, ctx)
+    ref = lab10.extend10(base, P)
+    for key in ("FQ", "FP", "LQ", "LB"):
+        assert o[key].shape[1] == lab.M21 and np.array_equal(o[key][:, :lab10.M10], ref[key], equal_nan=True)
+    e = lab.I_DD
+    for i in (lab.I_REG21, lab.I_V21):
+        assert np.array_equal(o["FQ"][:, i], o["FQ"][:, lab.I_V6], equal_nan=True)
+        assert np.array_equal(np.delete(o["FP"][:, i], e, axis=2), np.delete(o["FP"][:, lab.I_V6], e, axis=2), equal_nan=True)
+    fp6 = o["FP"][:, lab.I_V6, :, e].astype(float)
+    pr, pb = o["FP"][:, lab.I_REG21, :, e].astype(float), o["FP"][:, lab.I_BAR10, :, e].astype(float)
+    assert np.allclose(o["FP"][:, lab.I_V21, :, e], lab10.v10_dd(fp6, pr), atol=1e-6, equal_nan=True)
+    nor = ~np.isfinite(o["sigma_r"])
+    assert np.allclose(pr[nor], pb[nor], equal_nan=True)                                            # 입력을 모르면 BAR10
+    f = np.isfinite(o["sigma_r"])
+    one = f & np.isclose(ctx["kt"], 1.0)
+    assert np.allclose(pr[one], pb[one], atol=1e-6)                                                 # k̃ = 1 이면 BAR10
+    moved = f & ~np.isclose(ctx["kt"], 1.0) & (ctx["w"][:, None] > 0.05)
+    assert moved.any() and not np.allclose(pr[moved], pb[moved])
+    eras = [("S1", "2000-01-01", "2004-12-31"), ("S2", "2005-01-01", "2030-12-31")]
+    fx = lab.regime_stats21(P, o, eras, "2030-01-01")
+    assert set(fx["63"]) >= {"n", "regime_share", "w", "kt", "kt_hi", "kt_lo", "sigma_r", "sigma_v6", "realized", "by_era"} and 0 < fx["63"]["regime_share"] < 1
+    dd = lab.dd_stats21(P, o, eras, "2030-01-01")
+    assert set(dd["63"]) >= {"rate", "V6", "BAR10", "REG21", "V10", "V21", "by_era"}
+    k = int(np.flatnonzero(moved[:, 1])[-1])
+    prl, p21 = lab.reg_live(o["FQ"][k, lab.I_V6], o["FP"][k, lab.I_V6], ctx["w"][k], ctx["kt"][k])
+    assert np.allclose(p21, o["FP"][k, lab.I_V21], atol=1e-6, equal_nan=True) and np.allclose(prl, pr[k], atol=1e-6, equal_nan=True)
+    _, p10 = lab10.v10_live(o["FQ"][k, lab.I_V6], o["FP"][k, lab.I_V6])
+    assert np.allclose(lab.reg_live(o["FQ"][k, lab.I_V6], o["FP"][k, lab.I_V6], np.nan, ctx["kt"][k])[1], p10, equal_nan=True)
+
+
+def test_extend21_without_regime_equals_v10(sets):
+    o = sets["om"]
+    assert np.array_equal(o["FP"][:, lab.I_V21], o["FP"][:, lab.I_V10], equal_nan=True)
+    assert np.array_equal(o["FP"][:, lab.I_REG21], o["FP"][:, lab.I_BAR10], equal_nan=True) and o["regime"] is None
+    assert run.industry_ctx(None, sets["fr"], sets["mk"]) is None and run.industry_ctx(sets["stock"], sets["fr"], None) is None
+
+
+@pytest.fixture(scope="module")
+def small(tmp_path_factory):
+    m, assets = t6._panel()
+    lv = t6._lvix(m)
+    with lab6.extended_frames6(lv):
+        _, _, mkt, stock = t6._layers()
+    s_stock = lab6.variants("stock", stock)
+    sets = {"market": lab6.variants("market", mkt, s_stock), "industry": None, "stock": s_stock}
+    info = {"french": {"source": "test"}, "stock": {"reason": "test"}, "fundamentals": None}
+    mp = pytest.MonkeyPatch()
+    mp.setattr(run6, "build_points", lambda smoke: ({"mlp": m, "lvix": lv, "ind": None}, sets, info))
+    d = tmp_path_factory.mktemp("v21")
+    walk0, ext0 = lab.walk_one, lab.extend21
+    try:
+        def flaky(out, P, ctx=None):
+            if len(P["names"]) > 1:
+                raise KeyboardInterrupt
+            return ext0(out, P, ctx)
+
+        mp.setattr(lab, "extend21", flaky)
+        with pytest.raises(KeyboardInterrupt):
+            run.main(["--smoke", "--out", str(d / "o0"), "--checkpoint", str(d / "c")])
+        saved = sorted(p.name for p in (d / "c").iterdir())
+        mp.setattr(lab, "extend21", ext0)
+        mp.setattr(lab, "walk_one", lambda *a, **k: pytest.fail("끝난 걸음을 다시 계산함"))
+        assert run.main(["--smoke", "--out", str(d / "o"), "--checkpoint", str(d / "c")]) == 0
+        mp.setattr(lab, "walk_one", walk0)
+        assert run.main(["--smoke", "--out", str(d / "o3"), "--checkpoint", str(d / "c3")]) == 0
+    finally:
+        mp.undo()
+    return d, saved, m, assets, lv
+
+
+def test_small_end_to_end(small):
+    d, saved, _, _, _ = small
+    assert saved == ["layer_market.pkl", "walk_seconds.json", "walk_stock_base.pkl", "walk_stock_long.pkl", "walk_stock_v5.pkl"]
+    out = d / "o"
+    res = json.loads((out / "results.json").read_text(encoding="utf-8"))
+    assert res["study"] == STUDY and res["lab_version"] == lab.LAB_VERSION and set(res["verdicts"]) == {k for k, _, _ in run.FAMILY}
+    assert "prefer_v21_over_v10" in res["switch_advice"] and res["layers"]["industry"] is None
+    assert res["layers"]["stock"]["regime"] == {} and set(res["layers"]["stock"]["dd"]) == {str(h) for h in lab.HORIZONS}
+    cs = json.loads((out / "cells_stock.json").read_text(encoding="utf-8"))
+    c = cs["cells"]["63:dd15"]
+    assert set(c) >= {nm for nm, _, _ in lab.COMPARES} | {"expert_skill"} and set(c["expert_skill"]) == set(lab.MODELS21[1:])
+    for k in ("63:q", "63:dd15", "63:beat"):
+        assert cs["cells"][k]["vs_v10"]["skill"] in (0.0, None)                                     # 업종 밖 층은 10판 그대로
+    assert res["now"] and all(len(r["p_v10"]) == 3 for r in res["now"]["rows"])
+    rep = (out / "REPORT.md").read_text(encoding="utf-8")
+    assert "스모크" in rep and "## 판정 (V21 대 1판)" in rep and "REG21 대 BAR10" in rep and "10판보다 21판을 권하는 기준" in rep and "평가 불가" in rep
+    assert len(res["limits"]) == len(run.LIMITS) and "스물한 번째" in res["limits"][0]
+    for name in ("results.json", "model.json", "cells_market.json", "cells_stock.json"):
+        assert (out / name).stat().st_size < 256 * 1024, name
+    for name in ("results.json", "model.json", "REPORT.md", "cells_stock.json", "cells_market.json", "library_stock.csv"):
+        assert (out / name).read_bytes() == (d / "o3" / name).read_bytes(), name
+    assert sorted(p.name for p in (d / "c").iterdir()) == ["layer_market.pkl", "layer_stock.pkl", "walk_seconds.json"]
+
+
+def test_small_model_has_regime_rule(small):
+    d, _, m, assets, lv = small
+    model = json.loads((d / "o" / "model.json").read_text(encoding="utf-8"))
+    assert set(model["layers"]) == {"market", "stock"} and model["dd_rule"]["mix"] == lab10.MIX
+    rr = model["regime_rule"]
+    assert rr["share_window"] == [252, 200] and rr["hist_windows"] == [[21, 15], [252, 200]] and rr["norm_window"] == [60, 24] and rr["k_clip"] == [0.5, 2.0]
+    sl = model["layers"]["stock"]
+    df = pd.read_csv(d / "o" / sl["library"])
+    libs = {t: lab6.library_from_frame6(df, sl[t]["hx"]) for t in ("short", "long")}
+    f = lab6.forecast_live6(libs, sl, lab6.latest_state6(assets["A01"], m, lv), None)
+    pr, p21 = lab.reg_live(f["q"]["V6"], f["p"]["V6"], 0.6, np.full(lab.H, 1.3))
+    assert np.isfinite(f["q"]["V6"]).all() and np.isfinite(pr).all() and ((p21[:, :2] >= 0) & (p21[:, :2] <= 1)).all()
+
+
+def test_ledger_has_hypothesis():
+    led = json.loads((ROOT / "research" / "frontier" / "hypotheses.json").read_text(encoding="utf-8"))
+    hit = [h for h in led["hypotheses"] if h.get("study_id") == STUDY]
+    assert len(hit) == 1 and hit[0]["id"] == "H-063" and hit[0]["parent"] == "desk-engine-v20"
+    assert [h["status"] for h in led["hypotheses"] if h["id"] == "H-062"] == ["failed"]
+    ids = [h["id"] for h in led["hypotheses"]]
+    assert len(ids) == len(set(ids))
