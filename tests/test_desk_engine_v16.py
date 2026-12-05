@@ -209,5 +209,5 @@ def test_small_model_drives_live_v16(small):
 def test_ledger_has_hypothesis():
     led = json.loads((ROOT / "research" / "frontier" / "hypotheses.json").read_text(encoding="utf-8"))
     hit = [h for h in led["hypotheses"] if h.get("study_id") == STUDY]
-    assert len(hit) == 1 and hit[0]["id"] == "H-053" and hit[0]["parent"] == "desk-engine-v15"
+    assert len(hit) == 1 and hit[0]["id"] == "H-058" and hit[0]["parent"] == "desk-engine-v15"
     assert [h["status"] for h in led["hypotheses"] if h["id"] == "H-052"] == ["failed"]
