@@ -14,12 +14,12 @@
     {
       "theme": "클라우드",
       "proxies": "SKYY, WCLD",
-      "strength_factor": 16.5906398999,
-      "return_3m": 0.4812747288,
-      "return_6m": 20.3116684871,
-      "return_12m": 20.9346909156,
+      "strength_factor": 16.5802241409,
+      "return_3m": 0.4721868272,
+      "return_6m": 20.2919020154,
+      "return_12m": 20.9287523173,
       "trend": "상승",
-      "trend_change": 0.7416255562,
+      "trend_change": 0.7431143751,
       "rs_score": 95.2380952381
     },
     {
@@ -146,12 +146,12 @@
     {
       "theme": "반도체",
       "proxies": "SOXX, SMH",
-      "strength_factor": -3.5144675752,
-      "return_3m": -21.4331022834,
-      "return_6m": -23.0789152151,
-      "return_12m": 26.9224607602,
+      "strength_factor": -3.5233809366,
+      "return_3m": -21.4358922309,
+      "return_6m": -23.0774142098,
+      "return_12m": 26.9016411774,
       "trend": "상승",
-      "trend_change": 0.5050064699,
+      "trend_change": 0.4954929039,
       "rs_score": 38.0952380952
     },
     {
@@ -168,12 +168,12 @@
     {
       "theme": "우주",
       "proxies": "UFO, ARKX, ROKT",
-      "strength_factor": -6.806822664,
-      "return_3m": -10.056117993,
-      "return_6m": -20.9318515367,
-      "return_12m": 14.9419029555,
+      "strength_factor": -6.7862633147,
+      "return_3m": -10.046481603,
+      "return_6m": -20.9189166668,
+      "return_12m": 14.9928746438,
       "trend": "상승",
-      "trend_change": 6.9615472052,
+      "trend_change": 6.9656353567,
       "rs_score": 28.5714285714
     },
     {
@@ -212,12 +212,12 @@
     {
       "theme": "광통신",
       "proxies": "LUMA",
-      "strength_factor": -30.6475362723,
-      "return_3m": -30.6475362723,
+      "strength_factor": -30.6557363081,
+      "return_3m": -30.6557363081,
       "return_6m": null,
       "return_12m": null,
       "trend": "상승",
-      "trend_change": 8.5589955402,
+      "trend_change": 8.5507955043,
       "rs_score": 9.5238095238
     },
     {
@@ -232,5 +232,5 @@
       "rs_score": 4.7619047619
     }
   ],
-  "computed_at": "2026-12-04T22:23:42.522849"
+  "computed_at": "2026-12-05T22:12:25.702449"
 }
