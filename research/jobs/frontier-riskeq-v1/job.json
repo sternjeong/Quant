@@ -1,0 +1,19 @@
+{
+  "id": "frontier-riskeq-v1",
+  "title": "[프런티어] 위험을 고정하고 비교하면 프런티어가 움직이나 — 현금으로 낙폭을 시장과 맞춘 2배 다리 5종, 30년 가상 역사 두 시대(사전 등록)",
+  "entrypoint": "research/jobs/frontier-riskeq-v1/run.py",
+  "args": [],
+  "timeout_seconds": 3600,
+  "max_attempts": 3,
+  "resumable": true,
+  "outputs": [
+    "results.json",
+    "REPORT.md"
+  ],
+  "summary_from": "verdicts",
+  "priority": 120,
+  "revision": 1,
+  "max_memory_mb": 1500,
+  "max_disk_mb": 512,
+  "max_runs": 40
+}
