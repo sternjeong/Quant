@@ -1,0 +1,25 @@
+{
+  "id": "desk-engine-v25",
+  "title": "판단 엔진 25판 — 24판(국면 배율 κ = k̃·k̃* 를 업종·종목 낙폭 이론값의 폭에 시장 몫 w 만큼 옮김)에서 w 를 252일 대신 63일 결정 계수로 읽은 것이 1판 앙상블보다 3개월 수익 분포·15% 낙폭 확률·시장 초과 확률을 잘 맞혔나(1~24판과 같은 자료·같은 점, 지금 판단판인 10판과도 비교)",
+  "entrypoint": "research/jobs/desk-engine-v25/run.py",
+  "args": [],
+  "timeout_seconds": 10800,
+  "max_attempts": 3,
+  "resumable": true,
+  "outputs": [
+    "results.json",
+    "REPORT.md",
+    "model.json",
+    "cells_market.json",
+    "cells_industry.json",
+    "cells_stock.json",
+    "library_market.csv",
+    "library_industry.csv",
+    "library_stock.csv"
+  ],
+  "summary_from": "summary",
+  "priority": 5,
+  "revision": 1,
+  "max_memory_mb": 4096,
+  "max_runs": 500
+}
