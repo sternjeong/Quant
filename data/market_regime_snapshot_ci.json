@@ -2,8 +2,8 @@
   "regime": "중립/혼조",
   "regime_status": "ok",
   "regime_reason": null,
-  "total_score": 0.4656052153074697,
-  "raw_total_score": 0.4656052153074697,
+  "total_score": 1.0177913566015544,
+  "raw_total_score": 1.0177913566015544,
   "coverage": 1.0,
   "signals_available": 4,
   "signals_total": 4,
@@ -25,7 +25,7 @@
     "drawdown": {
       "status": "ok",
       "weight": 25.0,
-      "score": -9.534394784692521,
+      "score": -8.982208643398437,
       "reason": null
     },
     "breadth": {
@@ -38,19 +38,19 @@
   "trend_position": {
     "score": -25.0,
     "above_200sma": false,
-    "close": 7222.5400390625,
-    "sma200": 7368.8255615234375,
-    "pct_vs_sma200": -1.9851945366269996
+    "close": 7257.080078125,
+    "sma200": 7370.922211914062,
+    "pct_vs_sma200": -1.5444761254575723
   },
   "ma_cross": {
     "score": 25.0,
     "golden_cross": true,
-    "sma50": 7550.568798828125,
-    "sma200": 7368.8255615234375
+    "sma50": 7542.0366015625,
+    "sma200": 7370.922211914062
   },
   "drawdown": {
-    "score": -9.534394784692521,
-    "drawdown_pct": -7.627515827754017,
+    "score": -8.982208643398437,
+    "drawdown_pct": -7.18576691471875,
     "is_bear_market_drawdown": false,
     "week52_high": 7818.93017578125
   },
@@ -67,15 +67,15 @@
   "short_term": {
     "1개월": {
       "regime": "중립/혼조",
-      "period_return_pct": -1.7839918212211425,
+      "period_return_pct": -1.6237232016899306,
       "window_days": 21
     },
     "3개월": {
-      "regime": "약세장",
-      "period_return_pct": -5.87709394542374,
+      "regime": "중립/혼조",
+      "period_return_pct": -4.966761545379528,
       "window_days": 63
     }
   },
   "benchmark_ticker": "^GSPC",
-  "computed_at": "2026-12-08T04:05:23.364732"
+  "computed_at": "2026-12-09T01:13:15.731375"
 }
