@@ -2,8 +2,8 @@
   "regime": "중립/혼조",
   "regime_status": "ok",
   "regime_reason": null,
-  "total_score": -11.347602776190032,
-  "raw_total_score": -11.347602776190032,
+  "total_score": -13.534259115107071,
+  "raw_total_score": -13.534259115107071,
   "coverage": 1.0,
   "signals_available": 4,
   "signals_total": 4,
@@ -25,57 +25,57 @@
     "drawdown": {
       "status": "ok",
       "weight": 25.0,
-      "score": -12.347602776190028,
+      "score": -12.034259115107067,
       "reason": null
     },
     "breadth": {
       "status": "ok",
       "weight": 25.0,
-      "score": 0.9999999999999964,
+      "score": -1.5000000000000036,
       "reason": null
     }
   },
   "trend_position": {
     "score": -25.0,
     "above_200sma": false,
-    "close": 7046.56982421875,
-    "sma200": 7373.264411621094,
-    "pct_vs_sma200": -4.430799835245791
+    "close": 7066.169921875,
+    "sma200": 7374.050961914062,
+    "pct_vs_sma200": -4.175195447240931
   },
   "ma_cross": {
     "score": 25.0,
     "golden_cross": true,
-    "sma50": 7521.681796875,
-    "sma200": 7373.264411621094
+    "sma50": 7509.67619140625,
+    "sma200": 7374.050961914062
   },
   "drawdown": {
-    "score": -12.347602776190028,
-    "drawdown_pct": -9.878082220952022,
+    "score": -12.034259115107067,
+    "drawdown_pct": -9.627407292085655,
     "is_bear_market_drawdown": false,
     "week52_high": 7818.93017578125
   },
   "breadth": {
-    "score": 0.9999999999999964,
-    "pct_above_200sma": 50.8,
+    "score": -1.5000000000000036,
+    "pct_above_200sma": 48.8,
     "is_overheated": false,
     "status": "ok",
     "coverage": 0.9940357852882704,
     "n_total": 503,
-    "n_above": 254,
+    "n_above": 244,
     "n_data_ok": 500
   },
   "short_term": {
     "1개월": {
       "regime": "약세장",
-      "period_return_pct": -6.3072032378391985,
+      "period_return_pct": -7.260564106869238,
       "window_days": 21
     },
     "3개월": {
       "regime": "약세장",
-      "period_return_pct": -7.971944001512609,
+      "period_return_pct": -7.26786763237246,
       "window_days": 63
     }
   },
   "benchmark_ticker": "^GSPC",
-  "computed_at": "2026-12-11T07:30:02.147827"
+  "computed_at": "2026-12-12T07:28:08.024669"
 }
