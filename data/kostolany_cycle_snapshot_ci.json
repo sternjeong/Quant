@@ -35,8 +35,8 @@
       "phase": "A1",
       "label": "A1 · 저점 조정",
       "zone": "저점권",
-      "position_pct": 17.4750657015,
-      "roc_pct": -4.9160226982,
+      "position_pct": 17.479581553,
+      "roc_pct": -4.9179760342,
       "volume_ratio": 0.82531585,
       "trend_up": false,
       "is_steep": false,
@@ -65,8 +65,8 @@
       "phase": "A1",
       "label": "A1 · 저점 조정",
       "zone": "저점권",
-      "position_pct": 29.2211160602,
-      "roc_pct": -14.2981215821,
+      "position_pct": 29.2262237549,
+      "roc_pct": -14.2968357152,
       "volume_ratio": 1.2374996219,
       "trend_up": false,
       "is_steep": false,
@@ -320,8 +320,8 @@
       "phase": "B2",
       "label": "B2 · 하락",
       "zone": "중간",
-      "position_pct": 67.3548556524,
-      "roc_pct": -4.1296757691,
+      "position_pct": 67.362418258,
+      "roc_pct": -4.1279427716,
       "volume_ratio": 0.7502996046,
       "trend_up": false,
       "is_steep": false,
@@ -330,5 +330,5 @@
       "guidance": "관망 구간."
     }
   ],
-  "computed_at": "2026-12-13T05:52:01.268677"
+  "computed_at": "2026-12-14T05:29:05.665227"
 }
