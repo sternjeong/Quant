@@ -14,12 +14,12 @@
     {
       "theme": "클라우드",
       "proxies": "SKYY, WCLD",
-      "strength_factor": 20.3228748746,
-      "return_3m": -1.3659918542,
-      "return_6m": 33.3540170601,
-      "return_12m": 23.5668470202,
+      "strength_factor": 20.317185135,
+      "return_3m": -1.3710321595,
+      "return_6m": 33.3391765552,
+      "return_12m": 23.5687480438,
       "trend": "상승",
-      "trend_change": 8.7400685793,
+      "trend_change": 8.74247205,
       "rs_score": 95.2380952381
     },
     {
@@ -135,12 +135,12 @@
     {
       "theme": "반도체",
       "proxies": "SOXX, SMH",
-      "strength_factor": 0.6456175274,
-      "return_3m": -20.6284594002,
-      "return_6m": -30.7971749178,
-      "return_12m": 47.1996834366,
+      "strength_factor": 0.645067571,
+      "return_3m": -20.6285371271,
+      "return_6m": -30.7969633544,
+      "return_12m": 47.1980043861,
       "trend": "상승",
-      "trend_change": 2.4254138636,
+      "trend_change": 2.4252811049,
       "rs_score": 42.8571428571
     },
     {
@@ -168,12 +168,12 @@
     {
       "theme": "우주",
       "proxies": "UFO, ARKX, ROKT",
-      "strength_factor": -3.3929966148,
-      "return_3m": -7.8875657213,
-      "return_6m": -13.4884023623,
-      "return_12m": 16.7032343209,
+      "strength_factor": -3.3973849878,
+      "return_3m": -7.8864375801,
+      "return_6m": -13.4934931054,
+      "return_12m": 16.6969347677,
       "trend": "상승",
-      "trend_change": 9.5257717601,
+      "trend_change": 9.5258101909,
       "rs_score": 28.5714285714
     },
     {
@@ -232,5 +232,5 @@
       "rs_score": 4.7619047619
     }
   ],
-  "computed_at": "2026-12-19T19:01:34.966427"
+  "computed_at": "2026-12-20T19:08:05.267638"
 }
