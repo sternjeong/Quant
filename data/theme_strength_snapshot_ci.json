@@ -14,12 +14,12 @@
     {
       "theme": "클라우드",
       "proxies": "SKYY, WCLD",
-      "strength_factor": 22.3369072185,
-      "return_3m": 2.4869265829,
-      "return_6m": 32.0511772127,
-      "return_12m": 22.3959979757,
+      "strength_factor": 22.3437133369,
+      "return_3m": 2.4942550418,
+      "return_6m": 32.0646486644,
+      "return_12m": 22.3938265791,
       "trend": "상승",
-      "trend_change": 12.4754508206,
+      "trend_change": 12.4674149899,
       "rs_score": 95.2380952381
     },
     {
@@ -168,23 +168,23 @@
     {
       "theme": "우주",
       "proxies": "UFO, ARKX, ROKT",
-      "strength_factor": -4.436331614,
-      "return_3m": -6.757247379,
-      "return_6m": -9.5744258779,
-      "return_12m": 5.1251121623,
+      "strength_factor": -4.4440238755,
+      "return_3m": -6.7620479417,
+      "return_6m": -9.5725370691,
+      "return_12m": 5.1007489994,
       "trend": "상승",
-      "trend_change": 10.9664779685,
+      "trend_change": 10.9718597065,
       "rs_score": 28.5714285714
     },
     {
       "theme": "반도체",
       "proxies": "SOXX, SMH",
-      "strength_factor": -4.9088213276,
-      "return_3m": -25.8842459993,
-      "return_6m": -27.2928912448,
-      "return_12m": 31.1350355917,
+      "strength_factor": -4.9079569993,
+      "return_3m": -25.8841982688,
+      "return_6m": -27.2930960974,
+      "return_12m": 31.1376049723,
       "trend": "상승",
-      "trend_change": 4.968371251,
+      "trend_change": 4.9688487687,
       "rs_score": 23.8095238095
     },
     {
@@ -212,12 +212,12 @@
     {
       "theme": "광통신",
       "proxies": "LUMA",
-      "strength_factor": -34.7526469415,
-      "return_3m": -34.7526469415,
+      "strength_factor": -34.7706811433,
+      "return_3m": -34.7706811433,
       "return_6m": null,
       "return_12m": null,
       "trend": "상승",
-      "trend_change": 5.2154409167,
+      "trend_change": 5.197406715,
       "rs_score": 9.5238095238
     },
     {
@@ -232,5 +232,5 @@
       "rs_score": 4.7619047619
     }
   ],
-  "computed_at": "2026-12-24T20:30:25.263232"
+  "computed_at": "2026-12-25T20:27:11.502878"
 }
