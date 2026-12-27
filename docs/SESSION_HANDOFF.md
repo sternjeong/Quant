@@ -1,3 +1,11 @@
+## 2026-12-27 판단 엔진 31판 결과(4/8, 10판보다 권함 — 눈금 거의 다 맞음) · 32판 사전 등록(6판·이론값 로짓 평균)
+
+- 31판 결과(H-078 passed, `research/frontier/postmortems/desk-engine-v31.md`): 4/8, 10판보다 권함(평균 +0.001). 판정 칸 업종 +0.003·종목 +0.003. 사전 예상 모두 맞음. 종목 21·63·126·252일 눈금 6.4%·18.6%·29.6%·41.0% 대 실제 6.6%·18.8%·29.6%·41.3%. 교체 후보는 27·30·31판(판정 칸 같음, 31판이 눈금 가장 좋음).
+- 12-07~12-27 이 세션이 쉬어 루프가 멈췄었다. 사용자 지시(12-27): 매일 처음 조건 그대로 이행.
+- 32판(H-079, 부모 31판, `research/jobs/desk-engine-v32`, `desk-engine-lab-v32`): 국면 입력이 있는 점에서 V32 = 누적 최댓값(σ(0.5·logit 6판 + 0.5·logit REG32)), REG32 = REG31. 확률 평균은 덜 날카롭다는 이유. model.json `dd_rule.pool`.
+- 예상: 통과 4, 10판 대비 업종 63일 −0.001~+0.005·종목 −0.002~+0.005, 권함 약 50%.
+- 검증: 스모크(가짜 자료) 완주, tests/test_desk_engine_v32.py·v31·test_frontier_agent 57개 통과.
+
 ## 2026-12-27 SPY 40주 이평 연구 weekly-ma40-v1 main 병합 — VM 본 계산 대기
 
 - 11/05 사전 등록한 초안 PR #1(`research/jobs/weekly-ma40-v1`)을 최신 main 에 리베이스(코드·판정 기준 변경 없음)했다. 합성 스모크 완주, `tests/test_research_jobs.py`·`tests/test_hub_guide.py` 122개 통과, `hub.guide.check` 이상 없음, GitHub 전체 테스트 4샤드·test-gate 통과 후 연구 전용 자동 병합 규칙으로 병합(2f3ec32).
