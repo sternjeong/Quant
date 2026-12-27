@@ -1,0 +1,483 @@
+"""판단 엔진 공용 코드 38판 (desk-engine-lab-v38) — 낙폭 이론값(REG)의 표류 배율을 층마다 따로 둔다: 업종 m + 3·(자기 μ − m), 종목 자기 μ(배우는 값 없음).
+
+37판: 배율 2 로 벌렸더니 업종 낙폭 63일은 조금 나아지고(10판 대비 +0.0031 → +0.0032), 종목은 조금 나빠졌다(+0.0027 → +0.0025).
+배율 0·1·2(36·35·37판)에서 업종은 계속 오르되 굽고(+0.0025 · +0.0031 · +0.0032), 종목은 1 이 꼭대기였다.
+38판은 업종 배율 3(꼭대기가 2 위에 있는지 확인)·종목 배율 1(35판)로 둔다. 배율은 결과 전에 고정했고, 35~37판 결과를 보고 골랐다.
+6판 성분은 자기 μ 그대로. 폭·κ·혼합·첨도·로짓 평균·ρ_rel 은 35판 그대로. 그날 아는 자산이 REL_MIN 개 미만이면 자기 μ.
+
+규칙은 SPEC.md 에 고정되어 있다(결과를 보기 전에 고정 — 바꾸려면 새 id). 6·10·20~37판 파일은 고치지 않는다:
+  1) share_inputs  : 자산 일 수익(단순) · 시장 로그 가격 → 점마다 w (21판과 같은 식, 252일)
+  2) market_ratio  : 시장 층 6판 분위수·시장 로그 가격 → 기준일마다 k̃ (21판과 같은 식); ratio_at(같은 날, 업종) · ratio_asof(31일 안 가장 최근, 종목)
+  3) implied_sigma · market_tail_ratio · combine_ratio : 시장 V10 낙폭 확률 → σ* → k̃* → κ (24판, 정규 식 그대로); fill_kappa : 모르는 κ = 1 (35판)
+  4) sigma_down · sigma_skew63 (23·26판, 보고용) · sigma_anchor63 : 63일 바탕(업종 대칭 폭, 종목 아래쪽 반폭) × √(h/63) (27판)
+     rel_skew · anchor34 : 업종 바탕 = 대칭 폭 × ρ_rel (34판, ctx["down"] == "rel")
+  5) drift_median (36판, ctx["mu"] == "median") · drift_spread : 이론값 표류 = m + λ·(자기 μ − m) (37판, ctx["mu"] == "spread", λ = ctx["lam"], 없으면 DRIFT_LAM)
+     38판: 업종 IND_LAM = 3, 종목 ctx["mu"] == "own"(자기 μ)
+  6) tail_scales (33판: K_h = 1.5·√(21/h)) · match_scale · matched_scales · mix_dd : 분위수 폭을 맞춘 혼합 첫 도달 확률 (30·31판)
+  7) pool_dd       : 국면 입력이 있는 점은 로짓 평균, 없는 점은 10판 확률 평균, 그 뒤 기간 누적 최댓값 (32판)
+  8) extend38      : 10판 extend10 + REG38 + V38(낙폭만 pool_dd). 시장 층은 REG38 = BAR10, V38 = V10
+  9) score_layer38, regime_stats38, dd_stats38, reg_live
+numpy·pandas 만 쓴다. 주문·엔진과 연결되어 있지 않다.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+from typing import Optional
+
+import numpy as np
+import pandas as pd
+
+LAB_VERSION = "desk-engine-lab/v38"
+IMPLIED_LO, IMPLIED_HI, IMPLIED_ITERS = 1e-4, 3.0, 60          # σ* 이분법 범위·횟수
+SKEW_H = 63                                            # 종목 바탕의 기울기 ρ 를 읽는 기간(일, 26판)
+ANCHOR_H = 63                                          # 이론값 폭의 바탕을 읽는 기간(일) — 다른 기간은 √(h/ANCHOR_H) 로 늘린다
+POOL_EPS = 1e-6                                        # 32판: 로짓 전에 [ε, 1 − ε] 로 자름
+MATCH_ITERS = 60                                       # 31판: a_h 이분법 횟수, 구간 [0.5, 2]
+TAIL_PI, TAIL_K21 = 0.2, 1.5                           # 30판: 고분산 갈래 무게, 21일 초과 첨도 — 33판: K_h = 1.5·√(21/h)
+ASOF_DAYS = 31                                         # 종목: 기준일 이전(같은 날 포함) 31일 안의 가장 최근 시장 기준일 k̃
+BETA_WIN, BETA_MIN = 252, 200                          # w: 기준일까지 252일(최소 200일) 일 로그 수익
+HIST_SHORT, HIST_SHORT_MIN = 21, 15                    # σ_hist = exp((ln s21 + ln s252)/2), 시장 일 로그 수익 표준편차
+HIST_LONG, HIST_LONG_MIN = 252, 200
+NORM_WIN, NORM_MIN = 60, 24                            # k̃ = k / 직전 시장 기준일 60개(최소 24개)의 k 중앙값
+K_LO, K_HI = 0.5, 2.0                                  # k̃ 자르기(34판 ρ_rel 도 같은 범위)
+REL_MIN = 5                                            # 34판: 같은 기준일 ρ 중앙값을 내는 최소 업종 수
+DRIFT_LAM = 2.0                                        # 37판: 이론값 표류 = m + DRIFT_LAM·(자기 μ − m), m = 같은 기준일 중앙값
+IND_LAM = 3.0                                          # 38판: 업종 층 표류 배율(ctx["lam"]); 종목 층은 자기 μ(배율 1)
+_HERE = Path(__file__).resolve().parent
+
+
+def _load(name: str, rel: str):
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, _HERE.parent / rel / "lab.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+L10 = _load("desk_engine_lab_v10", "desk-engine-lab-v10")
+L20 = _load("desk_engine_lab_v20", "desk-engine-lab-v20")
+L21 = _load("desk_engine_lab_v21", "desk-engine-lab-v21")
+L22 = _load("desk_engine_lab_v22", "desk-engine-lab-v22")
+L23 = _load("desk_engine_lab_v23", "desk-engine-lab-v23")
+L24 = _load("desk_engine_lab_v24", "desk-engine-lab-v24")
+L26 = _load("desk_engine_lab_v26", "desk-engine-lab-v26")
+L27 = _load("desk_engine_lab_v27", "desk-engine-lab-v27")
+L30 = _load("desk_engine_lab_v30", "desk-engine-lab-v30")
+L31 = _load("desk_engine_lab_v31", "desk-engine-lab-v31")
+L32 = _load("desk_engine_lab_v32", "desk-engine-lab-v32")
+L33 = _load("desk_engine_lab_v33", "desk-engine-lab-v33")
+L34 = _load("desk_engine_lab_v34", "desk-engine-lab-v34")
+L35 = _load("desk_engine_lab_v35", "desk-engine-lab-v35")
+L36 = _load("desk_engine_lab_v36", "desk-engine-lab-v36")
+L37 = _load("desk_engine_lab_v37", "desk-engine-lab-v37")
+L6, L3, L2, V = L10.L6, L10.L3, L10.L2, L10.V
+HORIZONS, TAUS, EVENTS, KINDS, H = L10.HORIZONS, L10.TAUS, L10.EVENTS, L10.KINDS, L10.H
+MODELS38 = L10.MODELS10 + ("REG38", "V38")
+M38 = len(MODELS38)
+I_REG38, I_V38 = M38 - 2, M38 - 1
+I_CLIM, I_ENS1, I_V3, I_V5, I_V6 = L10.I_CLIM, L10.I_ENS1, L10.I_V3, L10.I_V5, L10.I_V6
+I_BAR10, I_V10 = L10.I_BAR10, L10.I_V10
+I_DD = L10.I_DD
+walk_one, merge6 = L6.walk_one, L6.merge6
+sigma_of, factor_dd = L20.sigma_of, L20.factor_dd
+_HD = np.asarray(HORIZONS, float)
+
+
+# ---------------------------------------------------------------- 1) 시장 민감 몫
+def share_inputs(ind: pd.DataFrame, mlp: pd.Series, names: list, asset: np.ndarray, date: np.ndarray) -> np.ndarray:
+    """업종 일 단순 수익 표(열 = 업종 이름)·시장 로그 가격 → 점마다 w = cov252(a, m)²/(var252(m)·var252(a)), 0~1. 기준일 종가까지. 모르면 nan."""
+    n = len(date)
+    w_out = np.full(n, np.nan)
+    if ind is None or mlp is None or n == 0:
+        return w_out
+    rm = mlp.astype(float).diff()
+    ra = np.log1p(ind.astype(float)).reindex(rm.index)
+    d = pd.DatetimeIndex(pd.to_datetime(np.asarray(date)))
+    for k, nm in enumerate(names):
+        sel = np.asarray(asset) == k
+        if not sel.any() or nm not in ra.columns:
+            continue
+        ok = ra[nm].notna() & rm.notna()
+        a_, m_ = ra[nm].where(ok), rm.where(ok)
+        c = a_.rolling(BETA_WIN, min_periods=BETA_MIN).cov(m_)
+        w = c ** 2 / (m_.rolling(BETA_WIN, min_periods=BETA_MIN).var() * a_.rolling(BETA_WIN, min_periods=BETA_MIN).var())
+        w_out[sel] = w.reindex(d[sel]).to_numpy(dtype=float)
+    return np.where(np.isfinite(w_out), np.clip(w_out, 0.0, 1.0), np.nan)
+
+
+# ---------------------------------------------------------------- 2) 시장 국면 배율
+def market_hist_sigma(mlp: pd.Series, mdate: np.ndarray) -> np.ndarray:
+    """시장 기준일마다 σ_hist = exp((ln s21 + ln s252)/2) (일 로그 수익 표준편차, 기준일 종가까지). 모르면 nan."""
+    if mlp is None or len(mdate) == 0:
+        return np.full(len(mdate), np.nan)
+    rm = mlp.astype(float).diff()
+    s1 = rm.rolling(HIST_SHORT, min_periods=HIST_SHORT_MIN).std()
+    s2 = rm.rolling(HIST_LONG, min_periods=HIST_LONG_MIN).std()
+    sh = np.exp((np.log(s1.where(s1 > 0)) + np.log(s2.where(s2 > 0))) / 2.0)
+    return sh.reindex(pd.DatetimeIndex(pd.to_datetime(np.asarray(mdate)))).to_numpy(dtype=float)
+
+
+def market_ratio(mdate: np.ndarray, mq: np.ndarray, mlp: pd.Series) -> tuple:
+    """시장 층 6판 분위수 mq[기준일, 기간, 분위수]·시장 로그 가격 → (정렬된 기준일, k̃ [기준일, 기간]).
+    k = σ_M6(h)/(√h·σ_hist), k̃ = k / 직전 기준일 NORM_WIN 개(최소 NORM_MIN 개, 그날 제외)의 k 중앙값, [K_LO, K_HI] 로 자름. 모르면 nan."""
+    mdate = np.asarray(mdate)
+    order = np.argsort(mdate, kind="stable")
+    md = mdate[order]
+    if len(md) == 0:
+        return md, np.full((0, H), np.nan)
+    sm = sigma_of(np.asarray(mq, float)[order])
+    sh = market_hist_sigma(mlp, md)
+    k = sm / (np.sqrt(_HD)[None, :] * sh[:, None])
+    return md, _normalise(k)
+
+
+def _normalise(k: np.ndarray) -> np.ndarray:
+    """[정렬된 기준일, 기간] k → k / 직전 기준일 NORM_WIN 개(최소 NORM_MIN 개, 그날 제외)의 k 중앙값, [K_LO, K_HI] 로 자름. 모르면 nan."""
+    k = np.where(np.isfinite(k) & (k > 0), k, np.nan)
+    base = pd.DataFrame(k).rolling(NORM_WIN, min_periods=NORM_MIN).median().shift(1).to_numpy(dtype=float)
+    kt = k / base
+    return np.where(np.isfinite(kt), np.clip(kt, K_LO, K_HI), np.nan)
+
+
+def implied_sigma(mu: np.ndarray, p: np.ndarray) -> np.ndarray:
+    """[..., 기간] 중앙값 μ·낙폭 확률 p → 10판 barrier 식(factor_dd)이 p 를 내는 폭 σ*(이분법, [IMPLIED_LO, IMPLIED_HI]).
+    p 가 범위 끝의 확률 밖이거나 μ 가 문턱 아래(확률이 폭에 따라 늘지 않음)거나 모르면 nan."""
+    mu, p = np.asarray(mu, float), np.asarray(p, float)
+    ok = np.isfinite(mu) & np.isfinite(p) & (mu > V.DD_LOG)
+    m = np.where(ok, mu, 0.0)
+    lo, hi = np.full(m.shape, IMPLIED_LO), np.full(m.shape, IMPLIED_HI)
+    plo, phi = factor_dd(m, lo), factor_dd(m, hi)
+    ok &= (p > plo) & (p < phi)
+    for _ in range(IMPLIED_ITERS):
+        mid = 0.5 * (lo + hi)
+        up = factor_dd(m, mid) < p
+        lo, hi = np.where(up, mid, lo), np.where(up, hi, mid)
+    return np.where(ok, 0.5 * (lo + hi), np.nan)
+
+
+def market_tail_ratio(mdate: np.ndarray, mq: np.ndarray, mp: np.ndarray) -> tuple:
+    """시장 층 6판 분위수 mq[기준일, 기간, 분위수]·시장 V10 낙폭 확률 mp[기준일, 기간] → (정렬된 기준일, k̃* [기준일, 기간]).
+    k* = σ*(중앙값, V10 낙폭 확률) / σ_M6, k̃* = k* / 직전 기준일 중앙값(k̃ 와 같은 창·자르기). 모르면 nan."""
+    mdate = np.asarray(mdate)
+    order = np.argsort(mdate, kind="stable")
+    md = mdate[order]
+    if len(md) == 0:
+        return md, np.full((0, H), np.nan)
+    q = np.asarray(mq, float)[order]
+    k = implied_sigma(q[:, :, 2], np.asarray(mp, float)[order]) / sigma_of(q)
+    return md, _normalise(k)
+
+
+def combine_ratio(kt: np.ndarray, ks: np.ndarray) -> np.ndarray:
+    """κ = clip(k̃ · k̃*, K_LO, K_HI). k̃* 를 모르면 k̃, k̃ 를 모르면 nan."""
+    kt, ks = np.asarray(kt, float), np.asarray(ks, float)
+    return np.where(np.isfinite(kt), np.clip(kt * np.where(np.isfinite(ks), ks, 1.0), K_LO, K_HI), np.nan)
+
+
+def ratio_at(date: np.ndarray, md: np.ndarray, kt: np.ndarray) -> np.ndarray:
+    """점의 기준일과 **같은 날** 시장 기준일의 k̃ → [점, 기간]. 같은 날이 없으면 nan. md 는 정렬되어 있어야 한다."""
+    out = np.full((len(date), H), np.nan)
+    if len(md) == 0:
+        return out
+    i = np.searchsorted(md, np.asarray(date))
+    i_ = np.minimum(i, len(md) - 1)
+    hit = (i < len(md)) & (md[i_] == np.asarray(date))
+    out[hit] = kt[i_[hit]]
+    return out
+
+
+def ratio_asof(date: np.ndarray, md: np.ndarray, kt: np.ndarray, max_days: int = ASOF_DAYS) -> np.ndarray:
+    """점의 기준일 이전(같은 날 포함) max_days 일 안의 가장 최근 시장 기준일 k̃ → [점, 기간]. 없으면 nan. md 는 정렬되어 있어야 한다."""
+    out = np.full((len(date), H), np.nan)
+    if len(md) == 0:
+        return out
+    d = np.asarray(date).astype("datetime64[ns]")
+    m = np.asarray(md).astype("datetime64[ns]")
+    i = np.searchsorted(m, d, side="right") - 1
+    i_ = np.maximum(i, 0)
+    hit = (i >= 0) & ((d - m[i_]) <= np.timedelta64(max_days, "D"))
+    out[hit] = kt[i_[hit]]
+    return out
+
+
+def sigma_down(q: np.ndarray) -> np.ndarray:
+    """q[..., 기간, 분위수 5](로그 수익) → [..., 기간] 아래쪽 반폭 (q0.5 − q0.1)/z0.9. 모르거나 ≤ 0 이면 nan."""
+    q = np.asarray(q, float)
+    s = (q[..., 2] - q[..., 0]) / L10.Z90
+    return np.where(np.isfinite(s) & (s > 0), s, np.nan)
+
+
+def sigma_skew63(q: np.ndarray) -> np.ndarray:
+    """q[..., 기간, 분위수 5](로그 수익) → [..., 기간] σ_대칭(h) · ρ63, ρ63 = 같은 점 SKEW_H 일의 아래쪽 반폭 / 대칭 폭.
+    SKEW_H 일에서는 sigma_down 과 같다. 하나라도 모르면 nan."""
+    sym, dn = sigma_of(q), sigma_down(q)
+    k = HORIZONS.index(SKEW_H)
+    rho = dn[..., k] / sym[..., k]
+    s = sym * np.asarray(rho)[..., None]
+    return np.where(np.isfinite(s) & (s > 0), s, np.nan)
+
+
+def sigma_anchor63(q: np.ndarray, down: bool = False) -> np.ndarray:
+    """q[..., 기간, 분위수 5](로그 수익) → [..., 기간] σ_바탕(ANCHOR_H) · √(h / ANCHOR_H). 바탕 = 대칭 폭, down 이면 아래쪽 반폭(종목).
+    ANCHOR_H 일에서는 26판 바탕과 같다. 모르면 nan."""
+    b = sigma_down(q) if down else sigma_of(q)
+    k = HORIZONS.index(ANCHOR_H)
+    s = np.asarray(b[..., k])[..., None] * np.sqrt(_HD / ANCHOR_H)
+    return np.where(np.isfinite(s) & (s > 0), s, np.nan)
+
+
+def rel_skew(q: np.ndarray, dates: np.ndarray) -> np.ndarray:
+    """[점, 기간, 분위수 5] · 점의 기준일 → [점] ρ_rel = clip(ρ / 같은 기준일 ρ 중앙값, K_LO, K_HI), ρ = ANCHOR_H 일 아래쪽 반폭 / 대칭 폭.
+    ρ 를 모르거나 그날 ρ 를 아는 점이 REL_MIN 개 미만이면 1."""
+    k = HORIZONS.index(ANCHOR_H)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        rho = np.asarray(sigma_down(q)[..., k], float) / np.asarray(sigma_of(q)[..., k], float)
+    rho = np.where(np.isfinite(rho) & (rho > 0), rho, np.nan)
+    d = pd.Series(rho).groupby(pd.Index(np.asarray(dates)))
+    med, cnt = d.transform("median").to_numpy(float), d.transform("count").to_numpy(float)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        rel = np.clip(rho / med, K_LO, K_HI)
+    return np.where(np.isfinite(rel) & (cnt >= REL_MIN), rel, 1.0)
+
+
+def anchor34(q: np.ndarray, down, rel: Optional[np.ndarray] = None) -> np.ndarray:
+    """[점, 기간, 분위수 5] → [점, 기간] 바탕. down == "rel" 이면 대칭 바탕 × rel[점](업종, 34판), 아니면 sigma_anchor63(q, bool(down))."""
+    if isinstance(down, str) and down == "rel":
+        return sigma_anchor63(q, False) * np.asarray(rel, float)[..., None]
+    return sigma_anchor63(q, bool(down))
+
+
+def fill_kappa(kt: np.ndarray) -> np.ndarray:
+    """κ [점, 기간] → 모르는 곳은 1(국면 배율 없음, 35판). 그 점의 σ_38 는 바탕 그대로가 된다."""
+    kt = np.asarray(kt, float)
+    return np.where(np.isfinite(kt), kt, 1.0)
+
+
+def drift_median(q: np.ndarray, dates: np.ndarray) -> np.ndarray:
+    """[점, 기간, 분위수 5] · 점의 기준일 → [점, 기간] 같은 기준일 6판 중앙값(q0.5)들의 중앙값(36판, 기간마다).
+    그날 μ 를 아는 점이 REL_MIN 개 미만이거나 자기 μ 를 모르면 자기 μ."""
+    mu = np.asarray(q, float)[..., 2]
+    out = mu.copy()
+    idx = pd.Index(np.asarray(dates))
+    for hi in range(mu.shape[1]):
+        g = pd.Series(mu[:, hi]).groupby(idx)
+        med, cnt = g.transform("median").to_numpy(float), g.transform("count").to_numpy(float)
+        out[:, hi] = np.where(np.isfinite(mu[:, hi]) & np.isfinite(med) & (cnt >= REL_MIN), med, mu[:, hi])
+    return out
+
+
+def drift_spread(q: np.ndarray, dates: np.ndarray, lam: float = DRIFT_LAM) -> np.ndarray:
+    """[점, 기간, 분위수 5] · 점의 기준일 → [점, 기간] m + lam·(자기 μ − m), m = drift_median(37판). lam = 0 이면 36판, 1 이면 자기 μ(35판).
+    m 을 못 내는 점(그날 아는 점 REL_MIN 개 미만)은 m = 자기 μ 라 자기 μ."""
+    mu = np.asarray(q, float)[..., 2]
+    m = drift_median(q, dates)
+    return m + lam * (mu - m)
+
+
+def regime_sigma(s6: np.ndarray, w: np.ndarray, kt: np.ndarray) -> np.ndarray:
+    """[점, 기간] σ_38 = σ_바탕 · √(w·k̃² + 1 − w) (바탕 = 63일 6판 대칭 폭 × √(h/63), 종목 층은 63일 아래쪽 반폭 × √(h/63)). 하나라도 모르면 nan."""
+    w = np.asarray(w, float)[:, None]
+    s = np.asarray(s6, float) * np.sqrt(w * np.asarray(kt, float) ** 2 + 1.0 - w)
+    return np.where(np.isfinite(s) & (s > 0), s, np.nan)
+
+
+def tail_scales() -> tuple:
+    """기간마다 혼합 배율 (c_저 [기간], c_고 [기간]). 초과 첨도 K_h = TAIL_K21·√(21/h)(33판, 30~32판은 21/h), d = √(K_h·(1 − π)/(3π)),
+    c_고² = 1 + d(무게 π), c_저² = 1 − d·π/(1 − π)(무게 1 − π) — 평균 분산 1, 초과 첨도 3·분산(c²) = K_h."""
+    k = TAIL_K21 * np.sqrt(21.0 / _HD)
+    d = np.sqrt(k * (1.0 - TAIL_PI) / (3.0 * TAIL_PI))
+    return np.sqrt(1.0 - d * TAIL_PI / (1.0 - TAIL_PI)), np.sqrt(1.0 + d)
+
+
+def match_scale() -> np.ndarray:
+    """기간마다 a_h [기간]: (1 − π)·Φ(z0.9/(a·c_저)) + π·Φ(z0.9/(a·c_고)) = 0.9 (혼합의 0.9 분위수 = z0.9, 대칭이라 0.1 분위수도). 이분법, 구간 [0.5, 2]."""
+    lo, hi = tail_scales()
+    a0, a1 = np.full(H, 0.5), np.full(H, 2.0)
+    for _ in range(MATCH_ITERS):
+        m = 0.5 * (a0 + a1)
+        v = (1.0 - TAIL_PI) * L10._ncdf(L10.Z90 / (m * lo)) + TAIL_PI * L10._ncdf(L10.Z90 / (m * hi))
+        big = v > 0.9                                                                  # 0.9 분위수가 z0.9 보다 안쪽 → 더 넓힌다
+        a0, a1 = np.where(big, m, a0), np.where(big, a1, m)
+    return 0.5 * (a0 + a1)
+
+
+def matched_scales() -> tuple:
+    """(a_h·c_저, a_h·c_고) [기간] — 분위수 폭을 맞춘 두 갈래 배율."""
+    lo, hi = tail_scales()
+    a = match_scale()
+    return a * lo, a * hi
+
+
+def mix_dd(mu: np.ndarray, sig: np.ndarray) -> np.ndarray:
+    """[..., 기간] 중앙값 μ·폭 σ → (1 − π)·factor_dd(μ, σ·a·c_저) + π·factor_dd(μ, σ·a·c_고). 폭을 모르면 nan."""
+    lo, hi = matched_scales()
+    sig = np.asarray(sig, float)
+    return (1.0 - TAIL_PI) * factor_dd(mu, sig * lo) + TAIL_PI * factor_dd(mu, sig * hi)
+
+
+def _logit(p: np.ndarray) -> np.ndarray:
+    p = np.clip(np.asarray(p, float), POOL_EPS, 1.0 - POOL_EPS)
+    return np.log(p) - np.log1p(-p)
+
+
+def pool_dd(p6: np.ndarray, preg: np.ndarray, use: np.ndarray) -> np.ndarray:
+    """[..., 기간] → use 인 곳은 σ(MIX·logit 6판 + (1 − MIX)·logit 이론값), 아닌 곳은 MIX·6판 + (1 − MIX)·이론값(10판). 한쪽만 알면 그쪽, 둘 다 모르면 nan.
+    그 뒤 기간 축으로 누적 최댓값(모르는 기간은 건너뛴다). use 가 모두 거짓이면 10판 v10_dd 와 같다."""
+    p6, preg = np.asarray(p6, float), np.asarray(preg, float)
+    both = np.isfinite(p6) & np.isfinite(preg)
+    with np.errstate(invalid="ignore", over="ignore"):
+        lg = 1.0 / (1.0 + np.exp(-(L10.MIX * _logit(p6) + (1.0 - L10.MIX) * _logit(preg))))
+    lin = L10.MIX * p6 + (1.0 - L10.MIX) * preg
+    mix = np.where(both, np.where(np.asarray(use, bool), lg, lin), np.where(np.isfinite(p6), p6, preg))
+    run = np.fmax.accumulate(np.where(np.isfinite(mix), mix, -np.inf), axis=-1)
+    return np.where(np.isfinite(mix), run, np.nan)
+
+
+# ---------------------------------------------------------------- 3) REG38 · V38
+def extend38(out: dict, P: dict, ctx: Optional[dict] = None) -> dict:
+    """10판 extend10(MODELS10) + REG38 + V38. ctx = {"w": [n], "kt": [n, 기간] (= κ), "down": bool | "rel", "mu": "spread"(37·38판, "lam" = 배율, 없으면 DRIFT_LAM) | "median"(36판) | "own", 없거나 "own" 이면 자기 μ, "kr": k̃, "ks": k̃*} (업종·종목 층, down = 63일 바탕을 아래쪽 반폭으로 — 종목 층; kr·ks 는 보고용). 없으면 REG38 = BAR10, V38 = V10. 있으면 V38 낙폭 = pool_dd(6판, REG38, 국면 입력을 아는 점).
+    out['sigma_r'] = 점마다 σ_38 [n, 기간] (모르면 nan), out['regime'] = {"w", "kt"}."""
+    o = L10.extend10(out, P)
+    fp6 = o["FP"][:, I_V6].astype(float)
+    q6 = o["FQ"][:, I_V6].astype(float)
+    pbar = L10.barrier_dd(q6)                                       # extend10 과 같은 계산(float32 로 저장하기 전 값)
+    n = len(P["date"])
+    rel = None if ctx is None or ctx.get("down") != "rel" else rel_skew(q6, P["date"])
+    sr = np.full((n, H), np.nan) if ctx is None else regime_sigma(anchor34(q6, ctx.get("down"), rel), ctx["w"], fill_kappa(ctx["kt"]))   # 35판: κ 를 모르면 1
+    mode = None if ctx is None else ctx.get("mu")
+    mu = drift_spread(q6, P["date"], ctx.get("lam", DRIFT_LAM)) if mode == "spread" else drift_median(q6, P["date"]) if mode == "median" else q6[:, :, 2]   # 38판: m + λ·(자기 μ − m), λ = ctx["lam"]
+    pr = mix_dd(mu, sr)
+    known = np.isfinite(fp6[:, :, I_DD])
+    preg = np.where(known, np.where(np.isfinite(pr), pr, pbar), np.nan)
+    fpr, fp38 = fp6.copy(), fp6.copy()
+    fpr[:, :, I_DD] = preg
+    fp38[:, :, I_DD] = pool_dd(fp6[:, :, I_DD], preg, np.isfinite(sr))   # 국면 입력이 있는 점만 로짓 평균
+    truth = V.event_truth(P["RET"], P["MN"], P["EX"])
+    o["FQ"] = np.concatenate([o["FQ"], o["FQ"][:, I_V6:I_V6 + 1], o["FQ"][:, I_V6:I_V6 + 1]], axis=1)
+    o["LQ"] = np.concatenate([o["LQ"], o["LQ"][:, I_V6:I_V6 + 1], o["LQ"][:, I_V6:I_V6 + 1]], axis=1)
+    o["FP"] = np.concatenate([o["FP"], fpr[:, None].astype(np.float32), fp38[:, None].astype(np.float32)], axis=1)
+    o["LB"] = np.concatenate([o["LB"], ((fpr - truth) ** 2)[:, None], ((fp38 - truth) ** 2)[:, None]], axis=1)
+    o["sigma_r"] = np.where(known, sr, np.nan)
+    nan = np.full((n, H), np.nan)
+    o["regime"] = None if ctx is None else {"w": np.asarray(ctx["w"], float), "kt": np.asarray(ctx["kt"], float), "down": ctx.get("down") is True, "mu": np.asarray(mu, float), "rel": None if rel is None else np.asarray(rel, float),
+                                            "kr": np.asarray(ctx.get("kr", nan), float), "ks": np.asarray(ctx.get("ks", nan), float)}
+    return o
+
+
+# ---------------------------------------------------------------- 4) 보고
+def _r(x):
+    return None if x is None or not np.isfinite(x) else round(float(x), 4)
+
+
+def _corr(a: np.ndarray, b: np.ndarray):
+    ok = np.isfinite(a) & np.isfinite(b)
+    if ok.sum() < 3 or np.std(a[ok]) == 0 or np.std(b[ok]) == 0:
+        return None
+    return _r(np.corrcoef(a[ok], b[ok])[0, 1])
+
+
+def regime_stats38(P: dict, out: dict, eras: list, judged_end: str) -> dict:
+    """기간마다(판정 기간, 낙폭 결과를 아는 점): σ_38 을 낸 점의 비율, w·k̃ 평균, k̃ 가 1.2 이상·0.8 이하인 점의 비율,
+    σ_38·6판 σ·실현 로그 수익 크기(√평균 제곱) 평균, 아래쪽 반폭 / 대칭 폭 평균(down_ratio, 23·24판 바탕)·27판 바탕 / 6판 대칭 폭 평균(base_ratio), k̃*를 아는 비율·k̃·k̃* 평균(k̃* ≥ 1.2·≤ 0.8 비율)·k̃ 와 k̃* 의 상관 — 전체·시대별. kt 는 κ."""
+    res = {}
+    if out.get("regime") is None:
+        return res
+    first, last = np.datetime64(eras[0][1]), np.datetime64(eras[-1][2])
+    s6 = sigma_of(out["FQ"][:, I_V6].astype(float))
+    sd = sigma_down(out["FQ"][:, I_V6].astype(float))
+    sk = sigma_anchor63(out["FQ"][:, I_V6].astype(float), bool(out["regime"]["down"]))
+    w, kt, kr, ks = out["regime"]["w"], out["regime"]["kt"], out["regime"]["kr"], out["regime"]["ks"]
+    mu6 = out["FQ"][:, I_V6, :, 2].astype(float)
+    mu = out["regime"]["mu"]                                                 # 36판: 이론값이 쓴 표류(mu_gap = |μ − 자기 μ| 평균, mu_moved = 바뀐 점의 비율)
+    for hi, h in enumerate(HORIZONS):
+        base = (np.isfinite(out["FP"][:, I_V38, hi, I_DD]) & np.isfinite(P["MN"][:, hi]) & (P["END"][:, hi] <= np.datetime64(judged_end))
+                & (P["date"] >= first) & (P["date"] <= last))
+        if not base.any():
+            continue
+
+        def st(sel):
+            f = sel & np.isfinite(out["sigma_r"][:, hi])
+            fk = f & np.isfinite(kt[:, hi])                                  # 35판: κ 를 아는 점(통계는 여기서만)
+            if not f.any():
+                return {"n": int(sel.sum()), "regime_share": 0.0}
+            return {"n": int(sel.sum()), "regime_share": _r(f.sum() / max(sel.sum(), 1)), "w": _r(np.mean(w[f])), "kt_share": _r(fk.sum() / max(sel.sum(), 1)),
+                    "kt": _r(np.mean(kt[fk, hi])) if fk.any() else None,
+                    "kt_hi": _r(np.mean(kt[fk, hi] >= 1.2)) if fk.any() else None, "kt_lo": _r(np.mean(kt[fk, hi] <= 0.8)) if fk.any() else None,
+                    "sigma_r": _r(np.mean(out["sigma_r"][f, hi])), "sigma_v6": _r(np.nanmean(s6[f, hi])),
+                    "realized": _r(np.sqrt(np.nanmean(P["RET"][f, hi] ** 2))), "down_ratio": _r(np.nanmean(sd[f, hi] / s6[f, hi])), "base_ratio": _r(np.nanmean(sk[f, hi] / s6[f, hi])),
+                    "ks_share": _r(np.mean(np.isfinite(ks[f, hi]))), "kr": _r(np.nanmean(kr[f, hi])), "ks": _r(np.nanmean(ks[f, hi])),
+                    "ks_hi": _r(np.mean(ks[f, hi] >= 1.2)), "ks_lo": _r(np.mean(ks[f, hi] <= 0.8)), "corr_kr_ks": _corr(kr[f, hi], ks[f, hi]),
+                    "mu_gap": _r(np.nanmean(np.abs(mu[f, hi] - mu6[f, hi]))), "mu_moved": _r(np.mean(mu[f, hi] != mu6[f, hi]))}
+
+        d = st(base)
+        d["by_era"] = {nm: st(base & (P["date"] >= np.datetime64(lo)) & (P["date"] <= np.datetime64(hi_))) for nm, lo, hi_ in eras
+                       if (base & (P["date"] >= np.datetime64(lo)) & (P["date"] <= np.datetime64(hi_))).any()}
+        res[str(h)] = d
+    return res
+
+
+def dd_stats38(P: dict, out: dict, eras: list, judged_end: str) -> dict:
+    """낙폭 칸마다(판정 기간, 결과를 아는 점): 실제 빈도와 6판·BAR10·REG38·V10·V38 평균 확률(전체·시대별)."""
+    res = {}
+    truth = V.event_truth(P["RET"], P["MN"], P["EX"])[:, :, I_DD]
+    first, last = np.datetime64(eras[0][1]), np.datetime64(eras[-1][2])
+    fp = out["FP"][:, :, :, I_DD].astype(float)
+    cols = (("V6", I_V6), ("BAR10", I_BAR10), ("REG38", I_REG38), ("V10", I_V10), ("V38", I_V38))
+    for hi, h in enumerate(HORIZONS):
+        ok = (np.isfinite(truth[:, hi]) & np.isfinite(fp[:, I_V38, hi]) & (P["END"][:, hi] <= np.datetime64(judged_end))
+              & (P["date"] >= first) & (P["date"] <= last))
+        if not ok.any():
+            continue
+
+        def means(sel):
+            return {"rate": _r(truth[sel, hi].mean()), **{nm: _r(fp[sel, i, hi].mean()) for nm, i in cols}, "n": int(sel.sum())}
+
+        d = means(ok)
+        d["by_era"] = {nm: means(ok & (P["date"] >= np.datetime64(lo)) & (P["date"] <= np.datetime64(hi_))) for nm, lo, hi_ in eras
+                       if (ok & (P["date"] >= np.datetime64(lo)) & (P["date"] <= np.datetime64(hi_))).any()}
+        res[str(h)] = d
+    return res
+
+
+# ---------------------------------------------------------------- 5) 점수
+COMPARES = (("vs_clim", I_V38, I_CLIM), ("vs_v1", I_V38, I_ENS1), ("vs_v10", I_V38, I_V10), ("vs_v6", I_V38, I_V6), ("vs_bar", I_V38, I_BAR10),
+            ("vs_reg", I_V38, I_REG38), ("vs_v5", I_V38, I_V5), ("reg_vs_bar", I_REG38, I_BAR10), ("reg_vs_v1", I_REG38, I_ENS1),
+            ("v10_vs_v1", I_V10, I_ENS1), ("v6_vs_v1", I_V6, I_ENS1), ("v5_vs_v1", I_V5, I_ENS1), ("v3_vs_v1", I_V3, I_ENS1),
+            ("v1_vs_clim", I_ENS1, I_CLIM), ("v6_vs_clim", I_V6, I_CLIM))
+
+
+def score_layer38(P: dict, out: dict, eras: list, judged_end: str, alpha_family: float) -> dict:
+    """칸(기간 × 종류)마다: V38 대 CLIM(표시 등급)·대 ENS1(판정)·대 V10·V6·BAR10·REG38·V5, REG38 대 BAR10·ENS1, V10·V6·V5·V3 대 ENS1, 모형별 기량."""
+    cells = {}
+    first, last = np.datetime64(eras[0][1]), np.datetime64(eras[-1][2])
+    for hi, h in enumerate(HORIZONS):
+        for k, kind in enumerate(KINDS):
+            L = L2.cell_loss(out, hi, k)
+            if not np.isfinite(L[:, I_V38]).any():
+                continue
+            c = {nm: L2.compare(P, L, m, b, hi, eras, judged_end, alpha_family) for nm, m, b in COMPARES}
+            ok = np.isfinite(L).all(axis=1) & (P["END"][:, hi] <= np.datetime64(judged_end)) & (P["date"] >= first) & (P["date"] <= last)
+            by = pd.DataFrame(L[ok]).groupby(P["date"][ok]).mean().mean() if ok.any() else None
+            c["expert_skill"] = {} if by is None else {MODELS38[e]: V._skill(by[0], by[e]) for e in range(1, M38)}
+            cells[f"{h}:{kind}"] = c
+    return cells
+
+
+# ---------------------------------------------------------------- 6) 실시간 예측
+def reg_live(q6: np.ndarray, p6: np.ndarray, w: float, kt: np.ndarray, down=False, rel: float = 1.0, mu: Optional[np.ndarray] = None) -> tuple:
+    """자산 하나의 6판 분위수 [기간, 분위수]·확률 [기간, 사건], 그날 w, 시장 k̃ [기간], down(종목 = True), mu(이론값 표류 [기간], 38판 업종은 그 점의 drift_spread(λ = IND_LAM) 값, 종목은 없음 = 자기 μ) → (REG38 낙폭 [기간], V38 확률 [기간, 사건]).
+    입력을 모르면 10판과 같다."""
+    q6 = np.asarray(q6, float)
+    p38 = np.asarray(p6, float).copy()
+    pbar = L10.barrier_dd(q6)
+    sr = regime_sigma(anchor34(q6[None], down, np.array([rel], float)), np.array([w], float), fill_kappa(np.asarray(kt, float)[None, :]))[0]
+    pr = mix_dd(q6[:, 2] if mu is None else np.asarray(mu, float), sr)          # 36·37판: mu = 이론값 표류 [기간](없으면 자기 μ)
+    pr = np.where(np.isfinite(pr), pr, pbar)
+    pr = np.where(np.isfinite(p38[:, I_DD]), pr, np.nan)
+    p38[:, I_DD] = pool_dd(p38[:, I_DD], pr, np.isfinite(sr))
+    return pr, p38
