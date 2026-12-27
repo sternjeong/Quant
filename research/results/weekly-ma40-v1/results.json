@@ -1,0 +1,53 @@
+{
+  "smoke": false,
+  "verdicts": {
+    "weekly_ma40": "FAIL"
+  },
+  "checks": {
+    "full_cagr_within_2pp": false,
+    "full_mdd_improves_5pp": true,
+    "holdout_cagr_within_3pp": true
+  },
+  "stats": {
+    "full": {
+      "strategy": {
+        "start": "2008-01-02",
+        "end": "2025-12-31",
+        "cagr": 0.08586785075247816,
+        "mdd": -0.24399938978277924,
+        "final_nav": 4.403911928659007,
+        "trades": 53,
+        "exposure": 0.7758887171561051
+      },
+      "buy_hold": {
+        "start": "2008-01-02",
+        "end": "2025-12-31",
+        "cagr": 0.11022229388250615,
+        "mdd": -0.5192187171686393,
+        "final_nav": 6.564361698047982,
+        "trades": 1,
+        "exposure": 1.0
+      }
+    },
+    "holdout": {
+      "strategy": {
+        "start": "2021-01-04",
+        "end": "2025-12-31",
+        "cagr": 0.13006721597645887,
+        "mdd": -0.14772633902142196,
+        "final_nav": 1.8403628817258173,
+        "trades": 15,
+        "exposure": 0.7880478087649403
+      },
+      "buy_hold": {
+        "start": "2021-01-04",
+        "end": "2025-12-31",
+        "cagr": 0.14662543716806753,
+        "mdd": -0.24496405938080468,
+        "final_nav": 1.9788662384475397,
+        "trades": 1,
+        "exposure": 1.0
+      }
+    }
+  }
+}
