@@ -1,3 +1,8 @@
+## 2026-12-27 SPY 40주 이평 연구 weekly-ma40-v1 main 병합 — VM 본 계산 대기
+
+- 11/05 사전 등록한 초안 PR #1(`research/jobs/weekly-ma40-v1`)을 최신 main 에 리베이스(코드·판정 기준 변경 없음)했다. 합성 스모크 완주, `tests/test_research_jobs.py`·`tests/test_hub_guide.py` 122개 통과, `hub.guide.check` 이상 없음, GitHub 전체 테스트 4샤드·test-gate 통과 후 연구 전용 자동 병합 규칙으로 병합(2f3ec32).
+- 상태: 실데이터 결과 없음. VM 연구 실행기가 돌리면 `research/results/weekly-ma40-v1/` 에 나온다. 엔진 반영은 별도 사용자 확인.
+
 ## 2026-11-21 살아남은 인자 결합 연구 factor-combo-v1 사전 등록 — 구현·스모크 완료, VM 본 계산 대기
 
 - 요청(사용자): 뉴스뿐 아니라 이전 연구 인자 중 결합해 큰 효과를 낼 수 있는 것이 있는지 확인.
