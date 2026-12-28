@@ -214,7 +214,13 @@ HOW_TO_V41 = (
      "제곱근이 아닌 그대로 곱합니다. 스프레드가 벌어지면 낙폭 확률이 40판보다 더 올라가고, 좁아지면 더 내려갑니다. 스프레드를 받지 못했거나 10일 넘게 묵은 날에는 이 배율을 1로 둡니다(35판과 같아짐). "
      "수익 범위·오를 확률·시장을 이길 확률·시장 줄은 10판과 같습니다(검증 결과: 10판과 같은 4칸 통과, 업종·종목 3개월 낙폭 확률이 10판·40판보다 더 잘 맞음 — 아직 유의 수준에는 못 미침)."),
 )
-HOW_TO_BY_LAB = {"desk-engine-lab/v3": HOW_TO_V3, "desk-engine-lab/v10": HOW_TO_V10, "desk-engine-lab/v35": HOW_TO_V35, "desk-engine-lab/v40": HOW_TO_V40, "desk-engine-lab/v41": HOW_TO_V41}
+HOW_TO_V44 = (
+    ("44판 모형으로 읽는 중", "이 판단판은 검증 연구 desk-engine-v44 의 모형(V44)을 읽습니다(2026-12-29, 미리 고정한 교체·권함 기준을 채우고 41판보다 나아 바꿈). 41판과 같고(신용 스프레드 배율 포함), "
+     "업종(ETF·포트폴리오)·종목의 15% 이상 빠질 확률을 만들 때 6판 값과 국면 이론값을 섞는 비율만 이론값 쪽으로 옮겼습니다(업종 65%·종목 90%, 41판은 반반). "
+     "종목은 사실상 국면 이론값(시장 국면·신용 스프레드로 폭을 늘이고 줄인 낙폭 확률)을 따릅니다. "
+     "수익 범위·오를 확률·시장을 이길 확률·시장 줄은 10판과 같습니다(검증 결과: 10판과 같은 4칸 통과, 업종·종목 3개월 낙폭 확률이 10판·41판보다 더 잘 맞음 — 아직 유의 수준에는 못 미침)."),
+)
+HOW_TO_BY_LAB = {"desk-engine-lab/v3": HOW_TO_V3, "desk-engine-lab/v10": HOW_TO_V10, "desk-engine-lab/v35": HOW_TO_V35, "desk-engine-lab/v40": HOW_TO_V40, "desk-engine-lab/v41": HOW_TO_V41, "desk-engine-lab/v44": HOW_TO_V44}
 
 
 def live_score_block(ls: Optional[dict]) -> str:

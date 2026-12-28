@@ -48,7 +48,7 @@ def _snap(w, lvix):
 
 
 def test_setting_is_v35():
-    assert dd.MODEL_STUDY in ("desk-engine-v35", "desk-engine-v40", "desk-engine-v41")  # 2026-12-28 판단판은 41판(tests/test_decision_desk_v41.py)
+    assert dd.MODEL_STUDY in ("desk-engine-v35", "desk-engine-v40", "desk-engine-v41", "desk-engine-v44")  # 2026-12-29 판단판은 44판(tests/test_decision_desk_v44.py)
     assert dd.engine_of({"lab_version": "desk-engine-lab/v35"})[1] is dd._predict_v35
     assert dd.side_by_side({"lab_version": "desk-engine-lab/v35"}) and dd.uses_regime({"lab_version": "desk-engine-lab/v35"})
     assert not dd.uses_regime({"lab_version": "desk-engine-lab/v10"}) and dd.REGIME_STEP == dd.lab35().V.STEP
