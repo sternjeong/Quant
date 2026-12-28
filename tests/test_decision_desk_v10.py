@@ -48,7 +48,7 @@ def _snap(w, lvix):
 
 
 def test_setting_is_v10():
-    assert dd.MODEL_STUDY.startswith("desk-engine-v")                                       # 2026-12-28 판단판은 40판(tests/test_decision_desk_v40.py)
+    assert dd.MODEL_STUDY.startswith("desk-engine-v")                                       # 2026-12-28 판단판은 41판(tests/test_decision_desk_v41.py)
     assert dd.engine_of({"lab_version": "desk-engine-lab/v10"})[1] is dd._predict_v10
     assert dd.side_by_side({"lab_version": "desk-engine-lab/v10"})
 
