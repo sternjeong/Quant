@@ -1,3 +1,10 @@
+## 2026-12-28 판단판 35판 → 40판 → 41판 교체(사용자 지시: 기준 채우면 자동 교체·병합)
+
+- 40판(PR #95, 병합·배포 확인): 기준을 채우고 35판보다 나음(10판 대비 평균 +0.001359 대 +0.000728, 같은 자료). `core/decision_desk.py` 에 `lab40`·`_predict_v40`·`credit_ratio_now`, `scripts/decision_desk.py` 가 FRED BAA10Y 를 직접 받음(`load_credit`, 못 받으면 캐시 파일, 없으면 신용 배율 1). FRED 미리 받기 잡은 BAA10Y 를 갱신하지 않는다(캐시 2026-09-14 에서 멈춤) — 판단판이 스스로 받는다.
+- 41판(이 PR): 41판 결과(4/8, 10판 대비 평균 +0.001683, 40판 +0.001359, 같은 자료 — 10판 대 1판 업종 +0.01218·종목 +0.02102 일치)가 기준을 채우고 40판보다 앞서 교체. 실시간 경로는 40판과 같고 연구 공용 코드만 41판(`lab41`, κ·c̃^1). 업종 표류는 49 업종 단면이 없어 자기 μ(연구의 5개 미만 규칙).
+- 수정: `core/decision_desk.py`(MODEL_STUDY = desk-engine-v41, `lab41`·`_predict_v41`·`_libs_v41`, uses_regime·uses_credit·_regime_lab), `scripts/decision_desk.py`(설명), `hub/desk_page.py`(HOW_TO_V41), `hub/guide/content_modules_b.py`·`content_ops.py`, `tests/test_decision_desk_v41.py`(새), v10·v35·v40 시험의 설정 단언 완화.
+- 검증: 판단판·연구 시험 통과(아래 PR), CI 통과 후 병합.
+
 ## 2026-12-28 판단 엔진 40판 결과(4/8, 지금까지 가장 좋음 — 신용 스프레드) · 41판 사전 등록(신용 배율 지수 1.0)
 
 - 40판 결과(H-087 passed, `research/frontier/postmortems/desk-engine-v40.md`): 4/8, 10판 대비 평균 +0.00136(35판 +0.00073). 업종 낙폭 63일 +0.003224 → +0.004892, 종목 +0.002769 → +0.005979(같은 자료). 1판 대비 p 0.026·0.080(통과 수는 그대로).
