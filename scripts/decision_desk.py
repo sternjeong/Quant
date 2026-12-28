@@ -1,7 +1,7 @@
 """판단판 만들기 — 시장·내 포트폴리오·보유·관심 종목의 앞으로 1·3·6·12개월 분포와 사건 확률을 계산해 저장한다.
 
 보유 종목·현금·관심 종목은 DB 에서, 가격은 가격 저장소(없으면 받아서)에서 읽고, 검증 연구 모형(core/decision_desk.py 의
-MODEL_STUDY, desk-engine-v10)으로 계산해
+MODEL_STUDY, desk-engine-v35)으로 계산해
 data/decision_desk/latest.json 에 쓴다(관제 센터 '판단판' 화면이 읽는다). 같은 날 같은 자산의 예측은 history.jsonl 에 한 번만
 덧붙여 나중에 실제 결과와 맞춰 볼 수 있게 한다. 매수·매도를 정해 주지 않고, 주문·챔피언 전략·아침 메시지는 건드리지 않는다.
 
@@ -27,7 +27,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from core import decision_desk as dd  # noqa: E402
 
-HISTORY_YEARS = 6
+HISTORY_YEARS = 8           # 35판 국면 배율: 시장 기준일 61개(21거래일 간격) + 252일 창
 EXTRA = ("QQQ",)               # 보유·관심과 무관하게 늘 함께 보는 자산
 
 
