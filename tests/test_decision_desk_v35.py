@@ -48,7 +48,7 @@ def _snap(w, lvix):
 
 
 def test_setting_is_v35():
-    assert dd.MODEL_STUDY == "desk-engine-v35" and dd.MODEL_DIR.name == "desk-engine-v35"
+    assert dd.MODEL_STUDY in ("desk-engine-v35", "desk-engine-v40")                       # 2026-12-28 판단판은 40판(tests/test_decision_desk_v40.py)
     assert dd.engine_of({"lab_version": "desk-engine-lab/v35"})[1] is dd._predict_v35
     assert dd.side_by_side({"lab_version": "desk-engine-lab/v35"}) and dd.uses_regime({"lab_version": "desk-engine-lab/v35"})
     assert not dd.uses_regime({"lab_version": "desk-engine-lab/v10"}) and dd.REGIME_STEP == dd.lab35().V.STEP
@@ -126,4 +126,4 @@ def test_snapshot_records_v35_and_v1(world35, tmp_path):
     assert n == len(rows) >= 3 and all(r["lab_version"] == "desk-engine-lab/v35" for r in rows)
     json.dumps(dd.read_snapshot(tmp_path))
     html = desk_page.render_body({"snap": snap})
-    assert "35판 모형으로 읽는 중" in html and "10판 모형으로 읽는 중" not in html
+    assert "35판 모형으로 읽는 중" in html and "10판 모형으로 읽는 중" not in html and "40판 모형으로 읽는 중" not in html

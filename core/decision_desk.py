@@ -3,7 +3,7 @@
 매수·매도를 정해 주지 않는다. 사용자가 스스로 판단할 때 볼 숫자(분포, 오를 확률, 15% 이상 빠질 확률, 시장을 이길 확률)와
 그 숫자가 과거에 얼마나 맞았는지(근거 등급)를 낸다. 예측은 검증 연구가 만든 모형
 (data/research_results/<MODEL_STUDY>/model.json + library_*.csv)을 그 모형의 lab_version 에 맞는 연구 공용 코드로 읽어 계산한다.
-어느 모형을 읽을지는 MODEL_STUDY 한 곳에서 정한다(desk-engine-v35 — 2026-12-28. 사용자 지시(2026-12-28)로, 새 판이 미리 고정한
+어느 모형을 읽을지는 MODEL_STUDY 한 곳에서 정한다(desk-engine-v40 — 2026-12-28. 사용자 지시(2026-12-28)로, 새 판이 미리 고정한
 교체·권함 기준을 채우고 지금 판보다 나으면 연구 세션이 이 줄을 바꾸고 병합한다):
   desk-engine-lab/v1  → research/jobs/desk-engine-lab/lab.py (1판 앙상블 ENS)
   desk-engine-lab/v3  → research/jobs/desk-engine-lab-v3/lab.py (3판 V3, 같은 자리에서 1판 앙상블 ENS1 도 함께 계산·기록)
@@ -13,6 +13,9 @@
                          로짓 평균. REG35 폭 = 63일 바탕 × √(h/63) × √(w·κ² + 1 − w), w = 252일 SPY 결정 계수, κ = 시장 k̃·k̃*
                          (SPY 의 지금과 직전 60개 기준일 시장 층 6판·V10 으로 계산, market_regime35). 시장 층은 V35 = V10.
                          업종 ρ_rel 은 같은 날 49 업종 단면이 없어 1 로 둔다(연구 효과 +0.00001))
+  desk-engine-lab/v40 → research/jobs/desk-engine-lab-v40/lab.py (40판 V40 = 35판 + 국면 배율 κ 에 신용 스프레드 배율 c̃^0.5,
+                         c̃ = clip(BAA10Y / 직전 252일 중앙값, 0.5, 2)(FRED, 10일 넘게 묵었거나 못 받으면 κ 그대로). 업종 표류는
+                         같은 날 49 업종 단면이 없어 자기 μ(연구도 그날 아는 업종이 5개 미만이면 자기 μ))
 주문·챔피언 전략·아침 메시지와 연결되어 있지 않다. 이 모듈은 받은 가격으로 계산만 한다(가격 받기·DB 읽기는 scripts/decision_desk.py).
 """
 
@@ -30,9 +33,9 @@ import numpy as np
 import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# 판단판이 읽는 모형 — 이 한 줄이 설정이다(2026-12-03: 1판 → 10판, 2026-12-28: 10판 → 35판).
+# 판단판이 읽는 모형 — 이 한 줄이 설정이다(2026-12-03: 1판 → 10판, 2026-12-28: 10판 → 35판 → 40판).
 # 사용자 지시(2026-12-28): 새 판이 미리 고정한 교체·권함 기준을 채우고 지금 판보다 나으면 연구 세션이 별도 PR 로 바꾸고 병합한다.
-MODEL_STUDY = "desk-engine-v35"
+MODEL_STUDY = "desk-engine-v40"
 MODEL_DIR = PROJECT_ROOT / "data" / "research_results" / MODEL_STUDY
 OUT_DIR = PROJECT_ROOT / "data" / "decision_desk"
 SNAPSHOT_NAME = "latest.json"
@@ -93,6 +96,18 @@ def lab35():
     if name in sys.modules:
         return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, PROJECT_ROOT / "research" / "jobs" / "desk-engine-lab-v35" / "lab.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def lab40():
+    """40판 연구 공용 모듈(35판까지의 모듈을 같은 이름으로 불러 쓴다)."""
+    name = "desk_engine_lab_v40"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, PROJECT_ROOT / "research" / "jobs" / "desk-engine-lab-v40" / "lab.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
     spec.loader.exec_module(mod)
@@ -207,7 +222,7 @@ def market_regime35(model: dict, mlp: Optional[pd.Series], lvix: Optional[pd.Ser
     """35판 국면 입력: SPY 의 마지막 날과 그 앞 21거래일 간격 기준일 60개에서 시장 층 6판 분위수·V10 낙폭 확률을 내고,
     연구와 같은 식(market_ratio·market_tail_ratio)으로 마지막 날의 k̃·k̃*(기간마다)를 낸다. 시장 층·SPY 가 없으면 None.
     지난 기준일도 지금 서고로 계산한다(연구는 그때까지의 서고) — 정규화가 같은 서고 안의 비라 차이는 작다."""
-    m = lab35()
+    m = _regime_lab(model)
     L, libs = model["layers"].get("market"), model["libs"].get("market")
     if L is None or libs is None or mlp is None:
         return None
@@ -236,10 +251,10 @@ def market_regime35(model: dict, mlp: Optional[pd.Series], lvix: Optional[pd.Ser
     return {"date": str(pd.Timestamp(md1[-1]).date()), "n_origins": int(len(md)), "kr": kt[-1], "ks": ks[-1]}
 
 
-def _predict_v35(model: dict, layer: str, s: pd.Series, mlp: Optional[pd.Series], ticker: str) -> Optional[dict]:
-    """35판: 10판과 같고, 업종·종목 층의 15% 낙폭 확률만 V35 = 누적 최댓값(σ(0.5·logit 6판 + 0.5·logit REG35))(연구 reg_live).
-    w = 그날까지 252일 SPY 결정 계수, κ = clip(k̃·k̃*, 0.5, 2)(model['regime35'], 모르면 1), 업종 바탕은 대칭 폭(ρ_rel = 1), 종목은 아래쪽 반폭."""
-    m = lab35()
+def _predict_regime(model: dict, layer: str, s: pd.Series, mlp: Optional[pd.Series], m, cs: Optional[float]) -> Optional[dict]:
+    """35·40판 공통: 10판과 같고, 업종·종목 층의 15% 낙폭 확률만 V = 누적 최댓값(σ(0.5·logit 6판 + 0.5·logit REG))(연구 reg_live).
+    w = 그날까지 252일 SPY 결정 계수, κ = clip(k̃·k̃*, 0.5, 2)(model['regime35'], 모르면 1), 업종 바탕은 대칭 폭(ρ_rel = 1), 종목은 아래쪽 반폭.
+    cs = 그날 신용 스프레드 배율 c̃(40판, 모르면 nan → κ 그대로; 35판은 None)."""
     L = model["layers"][layer]
     st = m.L6.latest_state6(s, mlp if len(L["short"]["feats"]) > len(m.V.OWN) else None, model.get("lvix"))
     if st is None:
@@ -252,9 +267,20 @@ def _predict_v35(model: dict, layer: str, s: pd.Series, mlp: Optional[pd.Series]
         kt = np.full(m.H, np.nan) if reg is None else m.combine_ratio(np.asarray(reg["kr"], float)[None, :], np.asarray(reg["ks"], float)[None, :])[0]
         ret = pd.DataFrame({"a": np.expm1(s.diff())})
         w = float(m.share_inputs(ret, mlp, ["a"], np.array([0]), np.array([np.datetime64(pd.Timestamp(s.index[-1]), "ns")]))[0])
-        _, p = m.reg_live(f["q"]["V6"], f["p"]["V6"], w, kt, down="rel" if layer == "industry" else True, rel=1.0)
+        extra = {} if cs is None else {"cs": float(cs)}
+        _, p = m.reg_live(f["q"]["V6"], f["p"]["V6"], w, kt, down="rel" if layer == "industry" else True, rel=1.0, **extra)
     return {"n": f["n"], "q": f["q"]["V6"], "q_base": f["q"]["CLIM"], "p": p, "p_base": f["p"]["CLIM"],
             "q_v1": f["q"]["ENS1"], "p_v1": f["p"]["ENS1"]}
+
+
+def _predict_v35(model: dict, layer: str, s: pd.Series, mlp: Optional[pd.Series], ticker: str) -> Optional[dict]:
+    """35판: _predict_regime(신용 배율 없음)."""
+    return _predict_regime(model, layer, s, mlp, lab35(), None)
+
+
+def _predict_v40(model: dict, layer: str, s: pd.Series, mlp: Optional[pd.Series], ticker: str) -> Optional[dict]:
+    """40판: 35판 + κ 에 신용 스프레드 배율 c̃^0.5(model['credit40'] = 그날 c̃, 모르면 κ 그대로). 표류는 자기 μ(단면 없음 — 연구의 5개 미만 규칙)."""
+    return _predict_regime(model, layer, s, mlp, lab40(), model.get("credit40", math.nan))
 
 
 def _libs_v35(df: pd.DataFrame, layer: dict) -> dict:
@@ -262,9 +288,28 @@ def _libs_v35(df: pd.DataFrame, layer: dict) -> dict:
     return {t: lab35().L6.library_from_frame6(df, list(layer[t]["hx"])) for t in ("short", "long")}
 
 
+def _libs_v40(df: pd.DataFrame, layer: dict) -> dict:
+    """40판(6판) 서고 표 → 묶음(짧은·긴)마다의 서고."""
+    return {t: lab40().L6.library_from_frame6(df, list(layer[t]["hx"])) for t in ("short", "long")}
+
+
 def uses_regime(model: Optional[dict]) -> bool:
-    """시장 국면 배율(k̃·k̃*)을 미리 계산해야 하는 모형인가(35판)."""
-    return bool(model) and model.get("lab_version") == "desk-engine-lab/v35"
+    """시장 국면 배율(k̃·k̃*)을 미리 계산해야 하는 모형인가(35·40판)."""
+    return bool(model) and model.get("lab_version") in ("desk-engine-lab/v35", "desk-engine-lab/v40")
+
+
+def uses_credit(model: Optional[dict]) -> bool:
+    """신용 스프레드(BAA10Y)를 받아야 하는 모형인가(40판)."""
+    return bool(model) and model.get("lab_version") == "desk-engine-lab/v40"
+
+
+def _regime_lab(model: dict):
+    return lab40() if uses_credit(model) else lab35()
+
+
+def credit_ratio_now(credit: Optional[pd.Series], asof) -> float:
+    """그날 신용 스프레드 배율 c̃(연구 credit_ratio — 10일 안 가장 최근 값 / 직전 252일 중앙값, 0.5~2). 모르면 nan."""
+    return float(lab40().credit_ratio(credit, np.array([np.datetime64(pd.Timestamp(asof), "ns")]))[0])
 
 
 def _libs_v10(df: pd.DataFrame, layer: dict) -> dict:
@@ -278,6 +323,7 @@ ENGINES = {
     "desk-engine-lab/v3": (lambda df, layer: lab3().library_from_frame3(df), _predict_v3),
     "desk-engine-lab/v10": (_libs_v10, _predict_v10),
     "desk-engine-lab/v35": (_libs_v35, _predict_v35),
+    "desk-engine-lab/v40": (_libs_v40, _predict_v40),
 }
 DEFAULT_LAB_VERSION = "desk-engine-lab/v1"     # lab_version 이 없는 옛 모형
 
@@ -454,8 +500,10 @@ def portfolio_series(positions: list, prices: dict) -> tuple:
 
 
 def build_snapshot(model: Optional[dict], prices: dict, closes: dict, holdings: list, watch: list, cash: float = 0.0,
-                   crash_lines: Optional[list] = None, now: Optional[datetime] = None, lvix: Optional[pd.Series] = None) -> dict:
-    """판단판 한 장. prices = {티커: 로그 수정 종가}, closes = {티커: 마지막 종가}, lvix = ln 일 단위 VIX(VIX 를 쓰는 모형만)."""
+                   crash_lines: Optional[list] = None, now: Optional[datetime] = None, lvix: Optional[pd.Series] = None,
+                   credit: Optional[pd.Series] = None) -> dict:
+    """판단판 한 장. prices = {티커: 로그 수정 종가}, closes = {티커: 마지막 종가}, lvix = ln 일 단위 VIX(VIX 를 쓰는 모형만),
+    credit = 신용 스프레드 BAA10Y(%p, 40판만)."""
     now = now or datetime.now(timezone.utc)
     snap: dict = {"generated_at": now.isoformat(timespec="seconds"), "note": NOTE, "crash": crash_lines or [], "market": None,
                   "portfolio": None, "positions": [], "watch": [], "model": None}
@@ -473,6 +521,10 @@ def build_snapshot(model: Optional[dict], prices: dict, closes: dict, holdings: 
     if uses_regime(model):
         reg = market_regime35(model, mlp, model.get("lvix"))
         model = {**model, "regime35": reg}
+        if uses_credit(model):
+            cs = credit_ratio_now(credit, mlp.dropna().index[-1])
+            model["credit40"] = cs
+            snap["model"]["credit"] = {"ratio": _num(cs), "last": None if credit is None or credit.dropna().empty else str(pd.Timestamp(credit.dropna().index[-1]).date())}
         k = lab35().HORIZONS.index(63)
         snap["model"]["regime"] = None if reg is None else {"date": reg["date"], "n_origins": reg["n_origins"],
                                                             "kr_63": _num(reg["kr"][k]), "ks_63": _num(reg["ks"][k])}
