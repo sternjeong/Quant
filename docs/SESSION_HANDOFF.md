@@ -1,3 +1,9 @@
+## 2026-12-29 판단판 44판 → 48판 자동 교체(사용자 지시 2026-12-28)
+- 48판 결과(d94b85e): 5/8 BEATS_V1, 교체 제안·10판보다 권함, 10판 대비 평균 +0.002102 > 44판 +0.001961, 재현 규칙 통과(업종 낙폭 63일 +0.006636 = 47판, 종목 +0.010180 = 44판, 같은 자료 확인: 업종 55,408·종목 111,428 점).
+- 바꾼 것: `core/decision_desk.py` MODEL_STUDY = desk-engine-v48, `lab48`·`_predict_v48`·`_libs_v48`·`credit_windows48`, `credit_ratio_now(credit, asof, win, min_n)`, 스냅숏에 층마다 c̃(`model.credit.by_layer`, 업종 756일·종목 252일; `ratio` 는 그대로 252일). 화면 설명 HOW_TO_V48, 사용 설명서 desk 항목·자동 잡 항목, `tests/test_decision_desk_v48.py`.
+- 확인: 판단판 시험 v48·v44·v41·v40·v35·v10·기본·v3·hub guide 86 passed, `python -m hub.guide.check` 빠진 설명 없음. 운영 BAA10Y 캐시(1986~)는 756일보다 길다.
+- 관찰(고치지 않음): VM 의 `data/cache/fred_BAA10Y.csv` 마지막 갱신이 2026-09-14(마지막 값 09-10)이고 `data/decision_desk/latest.json` 이 없다 — 판단판 잡이 FRED 를 새로 받지 못하면 c̃ 는 '모름'(κ 그대로)이 된다. 판단판 잡·FRED 받기 상태는 별도 확인이 필요하다.
+
 ## 2026-12-29 판단 엔진 47판 결과(종목 멈춤) · 48판 사전 등록(층마다 신용 창: 업종 756일·종목 252일)
 - 47판 결과(0efbc16): 5/8 BEATS_V1(IND_DD63 첫 통과), 10판보다 권함(평균 +0.001851)이지만 44판(+0.001961)보다 작고 종목 멈춤(업종 +0.006636, 종목 +0.008172; 44판 +0.005507·+0.010180). 업종 시대 B 가 음 → 양. 창 기울기: 업종은 길수록, 종목은 252일이 최고. 판단판 44판 그대로. 한계 분석 `research/frontier/postmortems/desk-engine-v47.md`, 장부 H-094 passed(종목 멈춤).
 - 48판(H-095, 부모 47판, `research/jobs/desk-engine-v48`, `desk-engine-lab-v48`): c̃ 창을 층마다(업종 756·600, 종목 252·200; `credit_ratio` 가 창 인자를 받음). 두 층은 서로의 c̃ 를 쓰지 않아 업종 = 47판, 종목 = 44판이 나와야 한다(예상 평균 +0.00210, 선택 편향 있음).
