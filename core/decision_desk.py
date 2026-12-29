@@ -3,7 +3,7 @@
 매수·매도를 정해 주지 않는다. 사용자가 스스로 판단할 때 볼 숫자(분포, 오를 확률, 15% 이상 빠질 확률, 시장을 이길 확률)와
 그 숫자가 과거에 얼마나 맞았는지(근거 등급)를 낸다. 예측은 검증 연구가 만든 모형
 (data/research_results/<MODEL_STUDY>/model.json + library_*.csv)을 그 모형의 lab_version 에 맞는 연구 공용 코드로 읽어 계산한다.
-어느 모형을 읽을지는 MODEL_STUDY 한 곳에서 정한다(desk-engine-v44 — 2026-12-29. 사용자 지시(2026-12-28)로, 새 판이 미리 고정한
+어느 모형을 읽을지는 MODEL_STUDY 한 곳에서 정한다(desk-engine-v48 — 2026-12-29. 사용자 지시(2026-12-28)로, 새 판이 미리 고정한
 교체·권함 기준을 채우고 지금 판보다 나으면 연구 세션이 이 줄을 바꾸고 병합한다):
   desk-engine-lab/v1  → research/jobs/desk-engine-lab/lab.py (1판 앙상블 ENS)
   desk-engine-lab/v3  → research/jobs/desk-engine-lab-v3/lab.py (3판 V3, 같은 자리에서 1판 앙상블 ENS1 도 함께 계산·기록)
@@ -19,6 +19,8 @@
   desk-engine-lab/v41 → research/jobs/desk-engine-lab-v41/lab.py (41판 V41 = 40판과 같고 신용 스프레드 배율의 지수만 0.5 → 1, κ_41 = clip(κ·c̃, 0.5, 2))
   desk-engine-lab/v44 → research/jobs/desk-engine-lab-v44/lab.py (44판 V44 = 41판과 같고 낙폭 로짓 평균의 무게만 층마다 이론값 쪽으로:
                          σ((1 − w_r)·logit 6판 + w_r·logit REG), w_r = 업종 0.65·종목 0.9(model.json dd_rule.reg_weight))
+  desk-engine-lab/v48 → research/jobs/desk-engine-lab-v48/lab.py (48판 V48 = 44판과 같고 신용 스프레드 배율 c̃ 의 바탕 창만 층마다:
+                         업종 직전 756일(최소 600일)·종목 직전 252일(최소 200일) 중앙값(model.json regime_rule.credit_window))
 주문·챔피언 전략·아침 메시지와 연결되어 있지 않다. 이 모듈은 받은 가격으로 계산만 한다(가격 받기·DB 읽기는 scripts/decision_desk.py).
 """
 
@@ -36,9 +38,9 @@ import numpy as np
 import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# 판단판이 읽는 모형 — 이 한 줄이 설정이다(2026-12-03: 1판 → 10판, 2026-12-28: 10판 → 35판 → 40판 → 41판, 2026-12-29: 41판 → 44판).
+# 판단판이 읽는 모형 — 이 한 줄이 설정이다(2026-12-03: 1판 → 10판, 2026-12-28: 10판 → 35판 → 40판 → 41판, 2026-12-29: 41판 → 44판 → 48판).
 # 사용자 지시(2026-12-28): 새 판이 미리 고정한 교체·권함 기준을 채우고 지금 판보다 나으면 연구 세션이 별도 PR 로 바꾸고 병합한다.
-MODEL_STUDY = "desk-engine-v44"
+MODEL_STUDY = "desk-engine-v48"
 MODEL_DIR = PROJECT_ROOT / "data" / "research_results" / MODEL_STUDY
 OUT_DIR = PROJECT_ROOT / "data" / "decision_desk"
 SNAPSHOT_NAME = "latest.json"
@@ -135,6 +137,18 @@ def lab44():
     if name in sys.modules:
         return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, PROJECT_ROOT / "research" / "jobs" / "desk-engine-lab-v44" / "lab.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def lab48():
+    """48판 연구 공용 모듈(47판까지의 모듈을 같은 이름으로 불러 쓴다)."""
+    name = "desk_engine_lab_v48"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, PROJECT_ROOT / "research" / "jobs" / "desk-engine-lab-v48" / "lab.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
     spec.loader.exec_module(mod)
@@ -322,6 +336,23 @@ def _predict_v44(model: dict, layer: str, s: pd.Series, mlp: Optional[pd.Series]
     return _predict_regime(model, layer, s, mlp, m, model.get("credit40", math.nan), rw.get(layer, m.W_REG))
 
 
+def _predict_v48(model: dict, layer: str, s: pd.Series, mlp: Optional[pd.Series], ticker: str) -> Optional[dict]:
+    """48판: 44판과 같고 신용 스프레드 배율 c̃ 만 층마다의 창으로 낸 값(model['credit48'][층], 없으면 model['credit40'] — 252일)."""
+    m = lab48()
+    rw = (model.get("dd_rule") or {}).get("reg_weight") or {"industry": m.W_REG_IND, "stock": m.W_REG_STK}
+    cs = (model.get("credit48") or {}).get(layer, model.get("credit40", math.nan))
+    return _predict_regime(model, layer, s, mlp, m, cs, rw.get(layer, m.W_REG))
+
+
+def credit_windows48(model: dict) -> dict:
+    """48판 층마다 c̃ 바탕 창 {층: (창, 최소)} — model.json regime_rule.credit_window, 없으면 연구 상수(업종 756·600, 종목 252·200)."""
+    m = lab48()
+    cw = (model.get("regime_rule") or {}).get("credit_window") or {}
+    if not isinstance(cw, dict):
+        cw = {}
+    return {"industry": tuple(cw.get("industry") or (m.CS_WIN, m.CS_MIN)), "stock": tuple(cw.get("stock") or (m.CS_WIN_STK, m.CS_MIN_STK))}
+
+
 def _libs_v35(df: pd.DataFrame, layer: dict) -> dict:
     """35판(6판) 서고 표 → 묶음(짧은·긴)마다의 서고."""
     return {t: lab35().L6.library_from_frame6(df, list(layer[t]["hx"])) for t in ("short", "long")}
@@ -342,24 +373,31 @@ def _libs_v44(df: pd.DataFrame, layer: dict) -> dict:
     return {t: lab44().L6.library_from_frame6(df, list(layer[t]["hx"])) for t in ("short", "long")}
 
 
+def _libs_v48(df: pd.DataFrame, layer: dict) -> dict:
+    """48판(6판) 서고 표 → 묶음(짧은·긴)마다의 서고."""
+    return {t: lab48().L6.library_from_frame6(df, list(layer[t]["hx"])) for t in ("short", "long")}
+
+
 def uses_regime(model: Optional[dict]) -> bool:
-    """시장 국면 배율(k̃·k̃*)을 미리 계산해야 하는 모형인가(35·40·41·44판)."""
-    return bool(model) and model.get("lab_version") in ("desk-engine-lab/v35", "desk-engine-lab/v40", "desk-engine-lab/v41", "desk-engine-lab/v44")
+    """시장 국면 배율(k̃·k̃*)을 미리 계산해야 하는 모형인가(35·40·41·44·48판)."""
+    return bool(model) and model.get("lab_version") in ("desk-engine-lab/v35", "desk-engine-lab/v40", "desk-engine-lab/v41", "desk-engine-lab/v44", "desk-engine-lab/v48")
 
 
 def uses_credit(model: Optional[dict]) -> bool:
-    """신용 스프레드(BAA10Y)를 받아야 하는 모형인가(40·41·44판)."""
-    return bool(model) and model.get("lab_version") in ("desk-engine-lab/v40", "desk-engine-lab/v41", "desk-engine-lab/v44")
+    """신용 스프레드(BAA10Y)를 받아야 하는 모형인가(40·41·44·48판)."""
+    return bool(model) and model.get("lab_version") in ("desk-engine-lab/v40", "desk-engine-lab/v41", "desk-engine-lab/v44", "desk-engine-lab/v48")
 
 
 def _regime_lab(model: dict):
     v = model.get("lab_version")
-    return lab44() if v == "desk-engine-lab/v44" else lab41() if v == "desk-engine-lab/v41" else lab40() if v == "desk-engine-lab/v40" else lab35()
+    return lab48() if v == "desk-engine-lab/v48" else lab44() if v == "desk-engine-lab/v44" else lab41() if v == "desk-engine-lab/v41" else lab40() if v == "desk-engine-lab/v40" else lab35()
 
 
-def credit_ratio_now(credit: Optional[pd.Series], asof) -> float:
-    """그날 신용 스프레드 배율 c̃(연구 credit_ratio — 10일 안 가장 최근 값 / 직전 252일 중앙값, 0.5~2). 모르면 nan."""
-    return float(lab40().credit_ratio(credit, np.array([np.datetime64(pd.Timestamp(asof), "ns")]))[0])
+def credit_ratio_now(credit: Optional[pd.Series], asof, win: Optional[int] = None, min_n: Optional[int] = None) -> float:
+    """그날 신용 스프레드 배율 c̃(연구 credit_ratio — 10일 안 가장 최근 값 / 직전 252일 중앙값, 0.5~2). 모르면 nan.
+    win·min_n 을 주면 48판 연구 credit_ratio 의 그 창(업종 756·600 등)."""
+    d = np.array([np.datetime64(pd.Timestamp(asof), "ns")])
+    return float((lab40().credit_ratio(credit, d) if win is None else lab48().credit_ratio(credit, d, win, min_n))[0])
 
 
 def _libs_v10(df: pd.DataFrame, layer: dict) -> dict:
@@ -376,6 +414,7 @@ ENGINES = {
     "desk-engine-lab/v40": (_libs_v40, _predict_v40),
     "desk-engine-lab/v41": (_libs_v41, _predict_v41),
     "desk-engine-lab/v44": (_libs_v44, _predict_v44),
+    "desk-engine-lab/v48": (_libs_v48, _predict_v48),
 }
 DEFAULT_LAB_VERSION = "desk-engine-lab/v1"     # lab_version 이 없는 옛 모형
 
@@ -577,6 +616,9 @@ def build_snapshot(model: Optional[dict], prices: dict, closes: dict, holdings: 
             cs = credit_ratio_now(credit, mlp.dropna().index[-1])
             model["credit40"] = cs
             snap["model"]["credit"] = {"ratio": _num(cs), "last": None if credit is None or credit.dropna().empty else str(pd.Timestamp(credit.dropna().index[-1]).date())}
+            if model.get("lab_version") == "desk-engine-lab/v48":                    # 48판: 층마다 바탕 창(업종 756일·종목 252일)
+                model["credit48"] = {k: credit_ratio_now(credit, mlp.dropna().index[-1], *w) for k, w in credit_windows48(model).items()}
+                snap["model"]["credit"]["by_layer"] = {k: _num(v) for k, v in model["credit48"].items()}
         k = lab35().HORIZONS.index(63)
         snap["model"]["regime"] = None if reg is None else {"date": reg["date"], "n_origins": reg["n_origins"],
                                                             "kr_63": _num(reg["kr"][k]), "ks_63": _num(reg["ks"][k])}

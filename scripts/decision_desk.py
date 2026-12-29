@@ -1,7 +1,7 @@
 """판단판 만들기 — 시장·내 포트폴리오·보유·관심 종목의 앞으로 1·3·6·12개월 분포와 사건 확률을 계산해 저장한다.
 
 보유 종목·현금·관심 종목은 DB 에서, 가격은 가격 저장소(없으면 받아서)에서 읽고, 검증 연구 모형(core/decision_desk.py 의
-MODEL_STUDY, desk-engine-v44)으로 계산해
+MODEL_STUDY, desk-engine-v48)으로 계산해
 data/decision_desk/latest.json 에 쓴다(관제 센터 '판단판' 화면이 읽는다). 같은 날 같은 자산의 예측은 history.jsonl 에 한 번만
 덧붙여 나중에 실제 결과와 맞춰 볼 수 있게 한다. 매수·매도를 정해 주지 않고, 주문·챔피언 전략·아침 메시지는 건드리지 않는다.
 
@@ -64,7 +64,7 @@ def load_prices(tickers: list) -> tuple:
 
 
 def load_credit() -> Optional[pd.Series]:
-    """신용 스프레드 BAA10Y(%p, 40·41·44판 국면 배율). FRED(24시간 캐시)에서 받고, 못 받으면 남은 캐시 파일, 그것도 없으면 None(그날 신용 배율은 '모름')."""
+    """신용 스프레드 BAA10Y(%p, 40·41·44·48판 국면 배율). FRED(24시간 캐시)에서 받고, 못 받으면 남은 캐시 파일, 그것도 없으면 None(그날 신용 배율은 '모름')."""
     try:
         from core.fred_data import _cache_file, get_series
 
