@@ -1,3 +1,7 @@
+## 2026-12-30 판단 엔진 53판 결과(판단판 교체) · 54판 사전 등록(실물 경기 배율 — 산업 생산)
+- 53판 결과(a1ea3b8): 5/8, 10판 대비 평균 +0.002330 > 같은 실행의 48판 +0.002093, 멈춤 층 없음 → 자동 교체 참. 재현 확인 통과(업종 +0.006636 = 48판, 종목 +0.012005 = 52판, 같은 자료). 판단판 48판 → 53판 교체는 PR #113. 한계 분석 `research/frontier/postmortems/desk-engine-v53.md`, 장부 H-100 → passed.
+- 54판(H-101, 사전 등록): 53판 c̃·g 에 h = 1.2 — 기준일에 아는 가장 최근 달(m 월은 m+2 월 1일부터)의 INDPRO 12개월 로그 변화 < 0 이면, 두 층, h > 1 이면 c̃ 를 모르는 점도 1·h. 같은 실행 안 판단판 비교는 53판. 코드 `research/jobs/desk-engine-lab-v54/`·`research/jobs/desk-engine-v54/`, 시험 `tests/test_desk_engine_v54.py`.
+- 상태: 사전 등록·구현·스모크 완료, 전체 계산은 VM 연구 실행기에서(배포 후).
 ## 2026-12-30 판단판 48판 → 53판 자동 교체(사용자 지시 2026-12-28)
 - 53판 결과(a1ea3b8): 5/8 BEATS_V1, 교체 제안·10판보다 권함, 10판 대비 평균 +0.002330 > 같은 실행에서 다시 계산한 48판 +0.002093, 멈춤 층 없음(auto_switch 참). 재현 규칙 통과: 업종 낙폭 63일 +0.006636 = 같은 실행의 판단판, 종목 +0.012005 = 52판(같은 자료: 업종 55,408·종목 111,440 점).
 - 바꾼 것: `core/decision_desk.py` MODEL_STUDY = desk-engine-v53, `lab53`·`_predict_v53`·`_libs_v53`·`term_rule53`·`term_steep53`, `term_mult_now(term, asof, mult, win, min_n, steep)`, 스냅숏 `model.term`(층마다 배율·steep·마지막 값). `scripts/decision_desk.py` 는 FRED T10Y3M 를 받고(실패하면 캐시) `term=` 로 넘긴다. 화면 설명 HOW_TO_V53, 사용 설명서 desk 항목·자동 잡 항목, `tests/test_decision_desk_v53.py`.
