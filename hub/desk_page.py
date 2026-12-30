@@ -232,7 +232,13 @@ HOW_TO_V53 = (
      "역전이 이어지는 동안에는 곱하지 않습니다(그때는 헛경보가 많았음). 업종에는 곱하지 않습니다(50·52판 검증에서 업종은 나빠짐). 금리차를 받지 못했거나 10일 넘게 묵은 날에는 1배로 둡니다. "
      "수익 범위·오를 확률·시장을 이길 확률·시장 줄은 10판과 같습니다(검증 결과: 8칸 중 5칸 통과, 종목 3개월 낙폭 확률이 10판·48판보다 더 잘 맞음(업종은 48판과 같음) — 층마다의 조합은 같은 자료에서 골랐고, 최근 시대 종목은 48판보다 덜 맞았음)."),
 )
-HOW_TO_BY_LAB = {"desk-engine-lab/v3": HOW_TO_V3, "desk-engine-lab/v10": HOW_TO_V10, "desk-engine-lab/v35": HOW_TO_V35, "desk-engine-lab/v40": HOW_TO_V40, "desk-engine-lab/v41": HOW_TO_V41, "desk-engine-lab/v44": HOW_TO_V44, "desk-engine-lab/v48": HOW_TO_V48, "desk-engine-lab/v53": HOW_TO_V53}
+HOW_TO_V56 = (
+    ("56판 모형으로 읽는 중", "이 판단판은 검증 연구 desk-engine-v56 의 모형(V56)을 읽습니다(2026-12-30, 미리 고정한 교체·권함 기준을 채우고 같은 실행에서 다시 계산한 53판보다 나아 바꿈). 53판과 같고, "
+     "종목의 15% 이상 빠질 확률에 쓰는 신용 스프레드 배율에 '산업 생산 배율'을 더 곱합니다: 그날 알 수 있는 가장 최근 달(발표가 늦으므로 두 달 전 달)의 산업 생산이 1년 전보다 줄었으면 1.2배, 아니면 1배. "
+     "업종에는 곱하지 않습니다(54·55판 검증에서 업종은 나빠짐). 산업 생산을 받지 못했거나 묵은 날에는 1배로 둡니다. 53판의 금리 곡선 배율(종목)은 그대로입니다. "
+     "수익 범위·오를 확률·시장을 이길 확률·시장 줄은 10판과 같습니다(검증 결과: 8칸 중 5칸 통과, 종목 3개월 낙폭 확률이 10판·53판보다 더 잘 맞음(업종은 53판과 같음) — 층마다의 조합은 같은 자료에서 골랐고, 최근 시대(S2) 종목은 53판보다 덜 맞았음)."),
+)
+HOW_TO_BY_LAB = {"desk-engine-lab/v3": HOW_TO_V3, "desk-engine-lab/v10": HOW_TO_V10, "desk-engine-lab/v35": HOW_TO_V35, "desk-engine-lab/v40": HOW_TO_V40, "desk-engine-lab/v41": HOW_TO_V41, "desk-engine-lab/v44": HOW_TO_V44, "desk-engine-lab/v48": HOW_TO_V48, "desk-engine-lab/v53": HOW_TO_V53, "desk-engine-lab/v56": HOW_TO_V56}
 
 
 def live_score_block(ls: Optional[dict]) -> str:

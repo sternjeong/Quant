@@ -3,7 +3,7 @@
 매수·매도를 정해 주지 않는다. 사용자가 스스로 판단할 때 볼 숫자(분포, 오를 확률, 15% 이상 빠질 확률, 시장을 이길 확률)와
 그 숫자가 과거에 얼마나 맞았는지(근거 등급)를 낸다. 예측은 검증 연구가 만든 모형
 (data/research_results/<MODEL_STUDY>/model.json + library_*.csv)을 그 모형의 lab_version 에 맞는 연구 공용 코드로 읽어 계산한다.
-어느 모형을 읽을지는 MODEL_STUDY 한 곳에서 정한다(desk-engine-v53 — 2026-12-30. 사용자 지시(2026-12-28)로, 새 판이 미리 고정한
+어느 모형을 읽을지는 MODEL_STUDY 한 곳에서 정한다(desk-engine-v56 — 2026-12-30. 사용자 지시(2026-12-28)로, 새 판이 미리 고정한
 교체·권함 기준을 채우고 지금 판보다 나으면 연구 세션이 이 줄을 바꾸고 병합한다):
   desk-engine-lab/v1  → research/jobs/desk-engine-lab/lab.py (1판 앙상블 ENS)
   desk-engine-lab/v3  → research/jobs/desk-engine-lab-v3/lab.py (3판 V3, 같은 자리에서 1판 앙상블 ENS1 도 함께 계산·기록)
@@ -24,6 +24,9 @@
   desk-engine-lab/v53 → research/jobs/desk-engine-lab-v53/lab.py (53판 V53 = 48판과 같고 종목 층 c̃ 에만 장단기 금리차 배율 g 를 곱함:
                          g = 1.2 — T10Y3M 이 직전 252일 안에 0 아래였고 그날(10일 안 가장 최근 값) 0 이상이면(역전 뒤 다시 가팔라짐), 아니면 1,
                          10일 넘게 묵었거나 못 받으면 1; 업종 g = 1 (model.json regime_rule.term_rule — mult·steep))
+  desk-engine-lab/v56 → research/jobs/desk-engine-lab-v56/lab.py (56판 V56 = 53판과 같고 종목 층 c̃·g 에 산업 생산 배율 h 를 곱함:
+                         h = 1.2 — 그날 아는 가장 최근 달(m 월은 m+2 월 1일부터, 62일 안)의 INDPRO 12개월 로그 변화 < 0 이면, 아니면 1,
+                         h > 1 이면 c̃ 를 모르는 날도 1·h, 못 받거나 묵었으면 1; 업종 h = 1 (model.json regime_rule.industrial_rule — mult))
 주문·챔피언 전략·아침 메시지와 연결되어 있지 않다. 이 모듈은 받은 가격으로 계산만 한다(가격 받기·DB 읽기는 scripts/decision_desk.py).
 """
 
@@ -41,9 +44,9 @@ import numpy as np
 import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-# 판단판이 읽는 모형 — 이 한 줄이 설정이다(2026-12-03: 1판 → 10판, 2026-12-28: 10판 → 35판 → 40판 → 41판, 2026-12-29: 41판 → 44판 → 48판, 2026-12-30: 48판 → 53판).
+# 판단판이 읽는 모형 — 이 한 줄이 설정이다(2026-12-03: 1판 → 10판, 2026-12-28: 10판 → 35판 → 40판 → 41판, 2026-12-29: 41판 → 44판 → 48판, 2026-12-30: 48판 → 53판 → 56판).
 # 사용자 지시(2026-12-28): 새 판이 미리 고정한 교체·권함 기준을 채우고 지금 판보다 나으면 연구 세션이 별도 PR 로 바꾸고 병합한다.
-MODEL_STUDY = "desk-engine-v53"
+MODEL_STUDY = "desk-engine-v56"
 MODEL_DIR = PROJECT_ROOT / "data" / "research_results" / MODEL_STUDY
 OUT_DIR = PROJECT_ROOT / "data" / "decision_desk"
 SNAPSHOT_NAME = "latest.json"
@@ -164,6 +167,18 @@ def lab53():
     if name in sys.modules:
         return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, PROJECT_ROOT / "research" / "jobs" / "desk-engine-lab-v53" / "lab.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def lab56():
+    """56판 연구 공용 모듈(55판까지의 모듈을 같은 이름으로 불러 쓴다)."""
+    name = "desk_engine_lab_v56"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, PROJECT_ROOT / "research" / "jobs" / "desk-engine-lab-v56" / "lab.py")
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
     spec.loader.exec_module(mod)
@@ -376,6 +391,27 @@ def _predict_v53(model: dict, layer: str, s: pd.Series, mlp: Optional[pd.Series]
     return _predict_regime(model, layer, s, mlp, m, cs, rw.get(layer, m.W_REG))
 
 
+def _predict_v56(model: dict, layer: str, s: pd.Series, mlp: Optional[pd.Series], ticker: str) -> Optional[dict]:
+    """56판: 53판과 같고 종목 층 c̃·g 에 산업 생산 배율 h 를 곱한 값(model['credit48'][층] = c̃·g·h — build_snapshot 이 넣음, 없으면 model['credit40'])."""
+    m = lab56()
+    rw = (model.get("dd_rule") or {}).get("reg_weight") or {"industry": m.W_REG_IND, "stock": m.W_REG_STK}
+    cs = (model.get("credit48") or {}).get(layer, model.get("credit40", math.nan))
+    return _predict_regime(model, layer, s, mlp, m, cs, rw.get(layer, m.W_REG))
+
+
+def ip_rule56(model: dict) -> dict:
+    """56판 산업 생산 규칙 → {층: 배율} — model.json regime_rule.industrial_rule.mult, 없으면 연구 상수(업종 1·종목 1.2)."""
+    m = lab56()
+    ir = (model.get("regime_rule") or {}).get("industrial_rule") or {}
+    mu = ir.get("mult") if isinstance(ir, dict) and isinstance(ir.get("mult"), dict) else {}
+    return {"industry": float(mu.get("industry", m.IP_MULT_IND)), "stock": float(mu.get("stock", m.IP_MULT_STK))}
+
+
+def ip_mult_now(ip: Optional[pd.Series], asof, mult: float) -> float:
+    """그날 산업 생산 배율 h(연구 ip_mult — 그날 아는 가장 최근 달의 INDPRO 12개월 로그 변화 < 0 이면 mult, 아니면 1). 모르면 1."""
+    return float(lab56().ip_mult(ip, np.array([np.datetime64(pd.Timestamp(asof), "ns")]), mult)[0])
+
+
 def term_rule53(model: dict) -> tuple:
     """53판 금리차 규칙 → ({층: 배율}, (창, 최소)) — model.json regime_rule.term_rule, 없으면 연구 상수(업종 1·종목 1.2, 252·200)."""
     m = lab53()
@@ -427,24 +463,34 @@ def _libs_v53(df: pd.DataFrame, layer: dict) -> dict:
     return {t: lab53().L6.library_from_frame6(df, list(layer[t]["hx"])) for t in ("short", "long")}
 
 
+def _libs_v56(df: pd.DataFrame, layer: dict) -> dict:
+    """56판(6판) 서고 표 → 묶음(짧은·긴)마다의 서고."""
+    return {t: lab56().L6.library_from_frame6(df, list(layer[t]["hx"])) for t in ("short", "long")}
+
+
 def uses_regime(model: Optional[dict]) -> bool:
-    """시장 국면 배율(k̃·k̃*)을 미리 계산해야 하는 모형인가(35·40·41·44·48·53판)."""
-    return bool(model) and model.get("lab_version") in ("desk-engine-lab/v35", "desk-engine-lab/v40", "desk-engine-lab/v41", "desk-engine-lab/v44", "desk-engine-lab/v48", "desk-engine-lab/v53")
+    """시장 국면 배율(k̃·k̃*)을 미리 계산해야 하는 모형인가(35·40·41·44·48·53·56판)."""
+    return bool(model) and model.get("lab_version") in ("desk-engine-lab/v35", "desk-engine-lab/v40", "desk-engine-lab/v41", "desk-engine-lab/v44", "desk-engine-lab/v48", "desk-engine-lab/v53", "desk-engine-lab/v56")
 
 
 def uses_credit(model: Optional[dict]) -> bool:
-    """신용 스프레드(BAA10Y)를 받아야 하는 모형인가(40·41·44·48·53판)."""
-    return bool(model) and model.get("lab_version") in ("desk-engine-lab/v40", "desk-engine-lab/v41", "desk-engine-lab/v44", "desk-engine-lab/v48", "desk-engine-lab/v53")
+    """신용 스프레드(BAA10Y)를 받아야 하는 모형인가(40·41·44·48·53·56판)."""
+    return bool(model) and model.get("lab_version") in ("desk-engine-lab/v40", "desk-engine-lab/v41", "desk-engine-lab/v44", "desk-engine-lab/v48", "desk-engine-lab/v53", "desk-engine-lab/v56")
 
 
 def uses_term(model: Optional[dict]) -> bool:
-    """장단기 금리차(T10Y3M)를 받아야 하는 모형인가(53판)."""
-    return bool(model) and model.get("lab_version") == "desk-engine-lab/v53"
+    """장단기 금리차(T10Y3M)를 받아야 하는 모형인가(53·56판)."""
+    return bool(model) and model.get("lab_version") in ("desk-engine-lab/v53", "desk-engine-lab/v56")
+
+
+def uses_ip(model: Optional[dict]) -> bool:
+    """산업 생산(INDPRO)을 받아야 하는 모형인가(56판)."""
+    return bool(model) and model.get("lab_version") == "desk-engine-lab/v56"
 
 
 def _regime_lab(model: dict):
     v = model.get("lab_version")
-    return lab53() if v == "desk-engine-lab/v53" else lab48() if v == "desk-engine-lab/v48" else lab44() if v == "desk-engine-lab/v44" else lab41() if v == "desk-engine-lab/v41" else lab40() if v == "desk-engine-lab/v40" else lab35()
+    return lab56() if v == "desk-engine-lab/v56" else lab53() if v == "desk-engine-lab/v53" else lab48() if v == "desk-engine-lab/v48" else lab44() if v == "desk-engine-lab/v44" else lab41() if v == "desk-engine-lab/v41" else lab40() if v == "desk-engine-lab/v40" else lab35()
 
 
 def credit_ratio_now(credit: Optional[pd.Series], asof, win: Optional[int] = None, min_n: Optional[int] = None) -> float:
@@ -470,6 +516,7 @@ ENGINES = {
     "desk-engine-lab/v44": (_libs_v44, _predict_v44),
     "desk-engine-lab/v48": (_libs_v48, _predict_v48),
     "desk-engine-lab/v53": (_libs_v53, _predict_v53),
+    "desk-engine-lab/v56": (_libs_v56, _predict_v56),
 }
 DEFAULT_LAB_VERSION = "desk-engine-lab/v1"     # lab_version 이 없는 옛 모형
 
@@ -647,9 +694,9 @@ def portfolio_series(positions: list, prices: dict) -> tuple:
 
 def build_snapshot(model: Optional[dict], prices: dict, closes: dict, holdings: list, watch: list, cash: float = 0.0,
                    crash_lines: Optional[list] = None, now: Optional[datetime] = None, lvix: Optional[pd.Series] = None,
-                   credit: Optional[pd.Series] = None, term: Optional[pd.Series] = None) -> dict:
+                   credit: Optional[pd.Series] = None, term: Optional[pd.Series] = None, ip: Optional[pd.Series] = None) -> dict:
     """판단판 한 장. prices = {티커: 로그 수정 종가}, closes = {티커: 마지막 종가}, lvix = ln 일 단위 VIX(VIX 를 쓰는 모형만),
-    credit = 신용 스프레드 BAA10Y(%p, 40판부터), term = 장단기 금리차 T10Y3M(%p, 53판만)."""
+    credit = 신용 스프레드 BAA10Y(%p, 40판부터), term = 장단기 금리차 T10Y3M(%p, 53판부터), ip = 산업 생산 INDPRO(월, 56판)."""
     now = now or datetime.now(timezone.utc)
     snap: dict = {"generated_at": now.isoformat(timespec="seconds"), "note": NOTE, "crash": crash_lines or [], "market": None,
                   "portfolio": None, "positions": [], "watch": [], "model": None}
@@ -671,7 +718,7 @@ def build_snapshot(model: Optional[dict], prices: dict, closes: dict, holdings: 
             cs = credit_ratio_now(credit, mlp.dropna().index[-1])
             model["credit40"] = cs
             snap["model"]["credit"] = {"ratio": _num(cs), "last": None if credit is None or credit.dropna().empty else str(pd.Timestamp(credit.dropna().index[-1]).date())}
-            if model.get("lab_version") in ("desk-engine-lab/v48", "desk-engine-lab/v53"):   # 48판: 층마다 바탕 창(업종 756일·종목 252일)
+            if model.get("lab_version") in ("desk-engine-lab/v48", "desk-engine-lab/v53", "desk-engine-lab/v56"):   # 48판: 층마다 바탕 창(업종 756일·종목 252일)
                 model["credit48"] = {k: credit_ratio_now(credit, mlp.dropna().index[-1], *w) for k, w in credit_windows48(model).items()}
                 snap["model"]["credit"]["by_layer"] = {k: _num(v) for k, v in model["credit48"].items()}
             if uses_term(model):                                                       # 53판: 층마다 c̃ 에 금리차 배율 g(역전 뒤 다시 가팔라진 때만; c̃ 를 모르면 그대로 모름)
@@ -681,6 +728,11 @@ def build_snapshot(model: Optional[dict], prices: dict, closes: dict, holdings: 
                 model["credit48"] = {k: v * g.get(k, 1.0) for k, v in model["credit48"].items()}
                 snap["model"]["term"] = {"mult": {k: _num(v) for k, v in g.items()}, "steep": st,
                                          "last": None if term is None or term.dropna().empty else str(pd.Timestamp(term.dropna().index[-1]).date())}
+            if uses_ip(model):                                                         # 56판: 층마다 c̃·g 에 산업 생산 배율 h(h > 1 이면 c̃ 를 모르는 날도 1·h)
+                h = {k: ip_mult_now(ip, mlp.dropna().index[-1], mu) for k, mu in ip_rule56(model).items()}
+                model["credit48"] = {k: float(lab56().ip_cs(np.array([v], float), np.array([h.get(k, 1.0)]))[0]) for k, v in model["credit48"].items()}
+                snap["model"]["industrial"] = {"mult": {k: _num(v) for k, v in h.items()},
+                                               "last": None if ip is None or ip.dropna().empty else str(pd.Timestamp(ip.dropna().index[-1]).date())}
         k = lab35().HORIZONS.index(63)
         snap["model"]["regime"] = None if reg is None else {"date": reg["date"], "n_origins": reg["n_origins"],
                                                             "kr_63": _num(reg["kr"][k]), "ks_63": _num(reg["ks"][k])}
