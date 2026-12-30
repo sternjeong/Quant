@@ -91,6 +91,20 @@ def load_term() -> Optional[pd.Series]:
         return None
 
 
+def load_ip() -> Optional[pd.Series]:
+    """산업 생산 INDPRO(월 지수, 56판 종목 층 산업 생산 배율). FRED(24시간 캐시)에서 받고, 못 받으면 남은 캐시 파일, 그것도 없으면 None(그날 배율은 1)."""
+    try:
+        from core.fred_data import _cache_file, get_series
+
+        s = get_series("INDPRO")
+        if (s is None or s.dropna().empty) and _cache_file("INDPRO").exists():
+            s = pd.read_csv(_cache_file("INDPRO"), index_col=0, parse_dates=True).iloc[:, 0]
+        s = pd.to_numeric(s, errors="coerce").dropna()
+        return s if len(s) else None
+    except Exception:  # noqa: BLE001 — 산업 생산을 몰라도 판단판은 만든다
+        return None
+
+
 def load_vix() -> Optional[pd.Series]:
     """VIX 종가 → ln 일 단위 변동성(10판 시장 층 입력). 못 받으면 None(시장 층은 VIX 를 '모름'으로 계산)."""
     from core.market_data import get_price_history
@@ -179,7 +193,8 @@ def main(argv=None) -> int:
     lvix = load_vix() if dd.uses_vix(model) else None
     credit = load_credit() if dd.uses_credit(model) else None
     term = load_term() if dd.uses_term(model) else None
-    snap = dd.build_snapshot(model, prices, closes, holdings, list(watch) + list(EXTRA), cash, crash_lines(), lvix=lvix, credit=credit, term=term)
+    ip = load_ip() if dd.uses_ip(model) else None
+    snap = dd.build_snapshot(model, prices, closes, holdings, list(watch) + list(EXTRA), cash, crash_lines(), lvix=lvix, credit=credit, term=term, ip=ip)
     snap["live_score"] = dd.score_history(dd.read_history(Path(a.out_dir)), prices)
     print("\n".join(summary_lines(snap)))
     if a.dry_run:
