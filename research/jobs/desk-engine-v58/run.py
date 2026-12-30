@@ -1,0 +1,631 @@
+"""desk-engine-v58 — 판단 엔진 58판: 종목 층 산업 생산 배율 h(1.2)를 신용 스프레드 비율 c̃ ≥ 1 인 날만, 업종 층은 56판(지금 판단판) 그대로(V58), 대 1판 앙상블.
+배우는 값 없음. 권할지는 10판과 견주고, 바꿀지는 같은 실행 안에서 다시 계산한 지금 판단판(56판)과 견준다. 시장 층은 V58 = V10. 부모는 57판.
+
+사전 등록(SPEC.md, research/jobs/desk-engine-lab-v58/SPEC.md): 판정 규칙·상수는 결과를 보기 전에 고정했다. 바꾸려면 새 id.
+자료·점 집합·판정 열쇠 8개·유의수준은 1~57판과 같다(신용 스프레드·금리차·산업 생산은 VM 의 FRED 캐시만 읽는다 — 네트워크 없음). 6판 걸어 나가기를 같은 실행 안에서 그대로 다시 돌고,
+시장 층을 먼저 끝내 그 6판 분위수·V10 낙폭 확률(→ k̃·k̃*)을 업종·종목 층에 넘긴다(걸음이 늘지 않는다). 걸음마다·층마다 체크포인트에 저장하고 다시 실행되면 건너뛴다.
+"""
+
+from __future__ import annotations
+
+import argparse
+import gc
+import hashlib
+import importlib.util
+import json
+import math
+import sys
+import time
+from pathlib import Path
+from typing import Optional
+
+if __name__ == "__main__" and "--smoke" not in sys.argv[1:]:
+    # 코어·수치 계산 스레드 수는 numpy 를 읽기 전에 정해야 듣는다(늘 1개, KST 0~8시 2개까지 — desk-night/night.py)
+    _spec = importlib.util.spec_from_file_location("desk_night", Path(__file__).resolve().parents[1] / "desk-night" / "night.py")
+    sys.modules["desk_night"] = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(sys.modules["desk_night"])
+    sys.modules["desk_night"].setup(time.time())
+
+import numpy as np
+import pandas as pd
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+# --- 사전 등록 상수 (바꾸지 않는다) ------------------------------------------------------------------
+STUDY = "desk-engine-v58"
+RULES_VERSION = "desk-engine/v58"
+DATA_END = "2026-11-20"
+CS_SERIES = "BAA10Y"                          # 58판: 신용 스프레드(무디스 BAA − 10년 국채, %p, 일, FRED 캐시)
+SAHM_SERIES = "SAHMREALTIME"                  # 58판: 실시간 삼 법칙(월, %p, FRED 캐시)
+IP_SERIES = "INDPRO"                          # 58판: 산업 생산 지수(월, FRED 캐시)
+TS_SERIES = "T10Y3M"                          # 58판: 장단기 금리차(10년 − 3개월 국채, %p, 일, FRED 캐시)
+JUDGED_END = "2024-09-30"
+LAYERS = ("market", "industry", "stock")
+FAMILY = (("MKT_Q63", "market", "63:q"), ("MKT_DD63", "market", "63:dd15"), ("IND_Q63", "industry", "63:q"),
+          ("IND_DD63", "industry", "63:dd15"), ("IND_BEAT63", "industry", "63:beat"), ("STK_Q63", "stock", "63:q"),
+          ("STK_DD63", "stock", "63:dd15"), ("STK_BEAT63", "stock", "63:beat"))
+ALPHA = 0.05 / len(FAMILY)
+LABELS = ("BEATS_V1", "FAIL", "NOT_EVALUABLE")
+SWITCH_MIN_PASS, SWITCH_WORST = 3, -0.005     # 판단판 교체를 '제안'할 기준(3~8판과 같다, 자동 반영 아님)
+DESK_STUDY, DESK_STOP = "desk-engine-v56", 0.0003   # 58판: 같은 실행 안에서 다시 계산하는 지금 판단판, 층 멈춤 폭(판정 칸이 판단판보다 이만큼 넘게 나쁘면)
+PREFER_WORST_VS_V6 = -0.005                   # (10판까지의 이름 그대로) 10판보다 58판을 권할 기준: 통과 수가 10판 이상, 10판 대비 기량 평균 > 0, 가장 나쁜 열쇠가 이 값 이상
+LIMITS = [
+    "58판의 설계는 1~57판 결과(같은 자료)를 보고 정했다. 같은 자료를 쉰여덟 번째 쓴다. 종목 h 는 54~57판에서 보았고(늘 걸면 S1 +0.0064·S2 −0.0065, β 로 나누면 S1·S2 모두 그 사이), 신용 확인 문턱 c̃ ≥ 1 은 결과 전에 정했고 돌려 보지 않는다. 업종은 56판 그대로라 같은 실행의 판단판과 같아야 한다. 신용 c̃ 는 이미 κ 에 곱해지므로 h 를 c̃ ≥ 1 인 날로 묶으면 넓은 스프레드 날의 폭을 더 키우는 셈이다 — 2015~16(에너지 신용 경색)은 걸러지지 않는다. 2024-10 이후 보고값과 판단판의 실전 기록이 깨끗한 확인이다.",
+    "실시간 삼 법칙 SAHMREALTIME 은 1959-12 부터라 1960 이전 업종 점(시대 A 전체·B 앞쪽)은 바뀌지 않는다. 이름은 실시간이지만 FRED 캐시의 값이 그날 처음 발표된 값과 같은지는 확인하지 않았다. 경기 후퇴가 시작된 뒤 몇 달 늦게 걸리고(2020-04 값은 06-01 부터 안다 — 2020 봄 폭락은 놓친다), 걸리는 구간은 후퇴 여덟 번과 2024 여름(판정 기간 밖) 정도라 사건 수가 작다. 2024-07~09 는 2024-10 이후 보고값에서 s = 1.2 가 걸린 헛경보일 수 있다.",
+    "산업 생산 INDPRO 는 FRED 캐시의 지금 값(나중 수정·기준 개편 반영)이라 그날 알던 값과 다를 수 있다 — 특히 1년 변화의 부호가 0 근처인 달은 처음 발표와 달랐을 수 있다(앞을 본 오차). m 월 값을 m+2 월 1일부터 안다고 둔 것은 실제 발표(m+1 월 중순)보다 늦다. 12개월 변화 < 0 은 경기 후퇴보다 자주(1951·1967·1986·1998·2015~16·2019·2023 같은 제조업 둔화) 걸려 헛경보가 있을 수 있고, 후퇴가 시작된 뒤 몇 달 늦게 걸린다. 시대 A(1927~)의 대공황 구간은 몇 년 내내 h = 1.2 다. h 는 c̃ 를 모르는 점(1986 이전)에도 걸린다(1 · h).",
+    "장단기 금리차 T10Y3M 은 1982 년부터만 있고 c̃ 를 모르는 점(1986 이전)에서는 쓰지 않는다. 역전 뒤 다시 가팔라진 구간은 몇 번 안 된다(1989~90·1998~99·2001·2007~08·2019~20) — 사건 수가 작아 우연이 크다. 2022-11~2024-12 는 역전 중이라 판정 기간 끝(2024-09)까지 g = 1, 2024-12 에 다시 0 위로 올라와 2024-10 이후 보고값 일부는 g = 1.2 다. 하루 이틀 0 위로 튀는 날도 g 가 걸린다(평활 없음). FRED 캐시는 나중 수정값일 수 있다. 판단판(48판) 비교는 같은 6판 걸음·같은 점에서 국면 입력만 바꿔 다시 계산한 값이다.",
+    "혼합 정규는 경로 전체에서 폭이 일정한 두 국면의 섞임이다. 경로 중간에 폭이 바뀌는 실제 변동성 군집, 하락 쪽만 두꺼운 꼬리(비대칭)는 담지 못한다.",
+    "신용 스프레드는 1986 년부터만 있어 업종 시대 A 와 시대 B 앞쪽(1967~1986)은 바뀌지 않는다. 스프레드가 오르는 위기에는 시장 k̃·k̃* 도 이미 오르므로 같은 국면을 두 번 셀 수 있다(과대 예측). 58판 업종 층은 직전 756일(3년) 중앙값과의 비라 1~2년 이어진 높은 스프레드도 높게 보고, 종목 층은 직전 252일(1년) 중앙값과의 비라 1년 넘게 이어진 높은 스프레드는 보통으로 본다. 업종의 회복기(2009 년 봄 뒤, 2002~03)에도 c̃ 가 오래 높게 남아 낙폭을 과대 예측할 수 있고, 스프레드 수준이 몇 년에 걸쳐 바뀌면(2000 년대 초 높아진 바탕) 3년 바탕도 늦게 따라간다. 업종 c̃ 를 아는 첫날이 약 1988 년으로 늦어진다(600일; 종목은 1987 년, 종목 점은 그 뒤만 있어 상관없다). FRED 캐시는 나중 수정값이라 그날 알던 값과 조금 다를 수 있다.",
+    "로짓 무게는 국면 입력을 아는 점에만 쓴다(업종 약 86%, 종목 100%). REG 쪽 무게를 키우면 6판의 자산별 회귀 정보가 줄어, 이론값이 틀리는 국면(업종 시대 B)에서 더 잃을 수 있다. 종목 무게 0.9 는 사실상 REG 하나에 가깝다.",
+    "κ 를 모르는 점에 1 을 쓰는 것은 그때 시장 국면이 보통이었다고 보는 것이다. 1937~1950 년쯤 업종 점의 국면 배율은 알 수 없다.",
+    "업종 ρ_rel 은 같은 날 업종끼리의 상대값이라 그날 업종 전체가 함께 비대칭해지는 것(국면)은 담지 않는다. 6판 분위수의 비대칭이 잡음이면 가려내는 힘을 오히려 깎는다.",
+    "첨도가 1/√h 로 준다는 것은 변동성 군집을 거칠게 흉내 낸 고정 지수다(독립 일 수익이면 1/h). 실제 감소 속도는 시대·자산마다 다르고, 경로 중간의 군집 자체는 여전히 담지 못한다.",
+    "로짓 평균은 두 예측이 서로 다른 정보를 담을 때 날카로움을 살린다. 둘이 같은 정보(6판 분위수)에서 나왔다면 확률 평균과 거의 같고, 둘이 크게 다르면 작은 쪽으로 끌린다.",
+    "분위수 맞춤은 6판 폭이 정규의 10~90% 분위수 폭이라고 본다. 6판 분위수 자체가 이미 꼬리를 담았다면 꼬리를 두 번 센다.",
+    "REG58 의 나머지 가정은 27판 그대로다: √(h/63) 확산, κ = k̃·k̃* 를 독립처럼 곱함(0.5~2 로 자름, k̃* 는 정규 식으로 구함), 국면 배율은 시장 몫(w)만큼만 옮김. 업종은 같은 기준일, 종목은 31일 안의 시장 값.",
+    "낙폭 사건은 위기에 몰려 있다. 시대마다 위기 몇 개가 기량을 정한다.",
+    "겹치는 기간의 예측은 독립이 아니다. 달력 구획 검정은 이를 줄일 뿐 없애지 못한다.",
+    "분포·확률을 맞히는 것과 돈을 버는 것은 다르다. 이 연구는 수익률 개선을 주장하지 않는다.",
+]
+
+
+def _load(name: str, rel: str):
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, PROJECT_ROOT / rel)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def L58():
+    return _load("desk_engine_lab_v58", "research/jobs/desk-engine-lab-v58/lab.py")
+
+
+def R6():
+    """6판 run.py — 자료·점 만들기(VIX 포함)·체크포인트 도구를 그대로 쓴다."""
+    return _load("desk_engine_v6", "research/jobs/desk-engine-v6/run.py")
+
+
+def R1():
+    return R6().R1()
+
+
+def NIGHT():
+    """계산 자원·마감 규칙(늘 코어 1개, KST 0~8시 2개까지 — 2026-11-30 사용자 지시) — 판정·계산과 무관."""
+    return _load("desk_night", "research/jobs/desk-night/night.py")
+
+
+WALK_DEFAULT_SECONDS = {"market": 180, "industry": 1800, "stock": 2400}   # 걸음 하나의 예상 시간(기록이 없을 때, 넉넉히)
+MERGE_DEFAULT_SECONDS = {"market": 60, "industry": 300, "stock": 600}     # 합치기·낙폭 확률·채점 예상 시간
+LOAD_SECONDS = 420                                                        # 자료 읽기·점 만들기 예상 시간
+CLOCK = None                                                              # main 이 정한다(None 이면 마감을 보지 않는다)
+
+
+def log(msg: str) -> None:
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def _fp(*parts, Q: Optional[dict] = None) -> str:
+    return R6()._fingerprint(STUDY, RULES_VERSION, L58().LAB_VERSION, *parts, Q=Q)
+
+
+def _check(need: float, what: str) -> None:
+    if CLOCK is not None:
+        CLOCK.check(need, what)
+
+
+def holdout_cells(P: dict, out: dict) -> dict:
+    """2024-10 이후 기준일 예측(보고만): V58 의 기량(대 CLIM·대 ENS1·대 V6·대 V5·대 V10)."""
+    lab = L58()
+    res = {}
+    late = P["date"] > np.datetime64(JUDGED_END)
+    for hi, h in enumerate(lab.HORIZONS):
+        for k, kind in enumerate(lab.KINDS):
+            Lm = lab.L2.cell_loss(out, hi, k)
+            ok = late & np.isfinite(Lm).all(axis=1)
+            if ok.any():
+                m = Lm[ok].mean(axis=0)
+                res[f"{h}:{kind}"] = {"n_points": int(ok.sum()), "skill_vs_clim": lab.V._skill(m[0], m[lab.I_V58]),
+                                      "skill_vs_v1": lab.V._skill(m[lab.I_ENS1], m[lab.I_V58]), "skill_vs_v6": lab.V._skill(m[lab.I_V6], m[lab.I_V58]),
+                                      "skill_vs_v5": lab.V._skill(m[lab.I_V5], m[lab.I_V58]),
+                                      "skill_vs_v10": lab.V._skill(m[lab.I_V10], m[lab.I_V58])}
+    return res
+
+
+def run_layer(name: str, Ps: Optional[dict], ckpt: Optional[Path] = None, smoke: bool = False, ctx: Optional[dict] = None) -> Optional[dict]:
+    """한 층: 6판 걸음(체크포인트) → merge6 → extend58(BAR10·V10·REG58·V58, ctx = 업종·종목 층의 국면 입력) → 채점. 시장 층은 6판 분위수(mq)도 남긴다."""
+    lab, r6 = L58(), R6()
+    if Ps is None or len(Ps["base"]["date"]) == 0:
+        return None
+    P = Ps["base"]
+    ck = None if ckpt is None else Path(ckpt)
+    tags = lab.L6.walk_tags(name)
+    wkey = {t: _fp(name, t, int(smoke), Q=Ps[t]) for t in tags}
+    cfp = "" if ctx is None else hashlib.sha1(b"".join(np.ascontiguousarray(np.nan_to_num(np.asarray(ctx[k], float), nan=-99.0)).tobytes()
+                                                       for k in ("w", "kt"))).hexdigest()
+    lkey = _fp(name, int(smoke), cfp, *wkey.values())
+    lpath = None if ck is None else ck / f"layer_{name}.pkl"
+    saved = r6._load_pickle(lpath, lkey)
+    if saved is not None:
+        log(f"{name} 체크포인트에서 이어받음")
+        return {"P": P, "Ps": Ps, **saved}
+    t0 = time.time()
+    wpath = {t: None if ck is None else ck / f"walk_{name}_{t}.pkl" for t in tags}
+    dpath = None if ck is None else ck / "walk_seconds.json"
+    secs = json.loads(dpath.read_text(encoding="utf-8")) if dpath is not None and dpath.exists() else {}
+    done = {}
+    progress = lambda tag, i, n: log(f"{name} {tag} 걸어 나가기 {i}/{n}")  # noqa: E731
+    for t in tags:
+        w = r6._load_pickle(wpath[t], wkey[t])
+        if w is not None:
+            done[t] = w
+            log(f"{name} {t} 걸음을 체크포인트에서 이어받음")
+            continue
+        _check(1.2 * max([v for k, v in secs.items() if k.startswith(f"{name}:")], default=WALK_DEFAULT_SECONDS[name]), f"{name} {t} 걸음")
+        t1 = time.time()
+        done[t] = lab.walk_one(Ps[t], t, progress)
+        secs[f"{name}:{t}"] = round(time.time() - t1, 1)
+        if dpath is not None:
+            dpath.write_text(json.dumps(secs), encoding="utf-8")
+        if wpath[t] is not None:
+            r6._save_pickle(wpath[t], wkey[t], done[t])
+        log(f"{name} {t} 걸음 끝: {time.time() - t0:.0f}초")
+    _check(1.2 * secs.get(f"{name}:merge", MERGE_DEFAULT_SECONDS[name]), f"{name} 합치기·채점")
+    t1 = time.time()
+    m6 = lab.merge6(name, done)
+    del done
+    o58 = lab.extend58(m6, P, ctx)
+    eras = R1().ERAS[name]
+    layer = {"cells": lab.score_layer58(P, o58, eras, JUDGED_END, ALPHA), "holdout": holdout_cells(P, o58),
+             "regime": lab.regime_stats58(P, o58, eras, JUDGED_END), "dd": lab.dd_stats58(P, o58, eras, JUDGED_END)}
+    if name == "market":
+        layer["mq"] = {"date": P["date"].copy(), "q": o58["FQ"][:, lab.I_V6].astype(np.float32), "p": o58["FP"][:, lab.I_V10, :, lab.I_DD].astype(np.float32)}
+    layer["out"] = {k: v for k, v in o58.items() if k in ("calibrate", "dd_harx", "stats_short", "stats_long", "stats_v5")}
+    del o58
+    if ctx is not None and ctx.get("cs_desk") is not None:                      # 58판: 같은 걸음·같은 점에서 지금 판단판(56판 = 업종 c̃·종목 c̃·g·h, 신용 확인 없음)의 판정 칸
+        od = lab.extend58(m6, P, dict(ctx, cs=ctx["cs_desk"]))
+        layer["desk"] = lab.desk_cells58(P, od, eras, JUDGED_END, ALPHA, [c for _, ln, c in FAMILY if ln == name])
+        del od
+    del m6
+    secs[f"{name}:merge"] = round(time.time() - t1, 1)
+    if dpath is not None:
+        dpath.write_text(json.dumps(secs), encoding="utf-8")
+    gc.collect()
+    if lpath is not None:
+        r6._save_pickle(lpath, lkey, layer)
+        for p in wpath.values():
+            if p is not None and p.exists():
+                p.unlink()
+    log(f"{name} 완료: 점 {len(P['date'])}개, {time.time() - t0:.0f}초")
+    return {"P": P, "Ps": Ps, **layer}
+
+
+# ---------------------------------------------------------------- 판정
+def _passes(d: dict) -> bool:
+    """판정 규칙: 한쪽 p < ALPHA 이고 모든 시대의 기량 > 0."""
+    return bool(d["p"] is not None and d["p"] < ALPHA and all(e["skill"] is not None and e["skill"] > 0 for e in d["eras"].values()))
+
+
+def verdicts_of(layers: dict) -> dict:
+    v = {}
+    for key, layer, cell in FAMILY:
+        c = (layers.get(layer) or {}).get("cells", {}).get(cell)
+        if c is None or not c["vs_v1"]["evaluable"]:
+            v[key] = {"label": "NOT_EVALUABLE", "layer": layer, "cell": cell, "grade": "없음"}
+            continue
+        d = c["vs_v1"]
+        v[key] = {"label": "BEATS_V1" if _passes(d) else "FAIL", "layer": layer, "cell": cell, "skill": d["skill"], "p": d["p"],
+                  "eras": {n: e["skill"] for n, e in d["eras"].items()}, "grade": d["grade"],
+                  "skill_vs_v6": c["vs_v6"]["skill"], "p_vs_v6": c["vs_v6"]["p"], "grade_vs_v6": c["vs_v6"]["grade"],
+                  "skill_vs_v10": c["vs_v10"]["skill"], "p_vs_v10": c["vs_v10"]["p"], "grade_vs_v10": c["vs_v10"]["grade"],
+                  "v10_label": "BEATS_V1" if _passes(c["v10_vs_v1"]) else "FAIL", "v10_skill_vs_v1": c["v10_vs_v1"]["skill"],
+                  "skill_vs_bar": c["vs_bar"]["skill"], "skill_vs_reg": c["vs_reg"]["skill"], "reg_skill_vs_bar": c["reg_vs_bar"]["skill"],
+                  "v6_label": "BEATS_V1" if _passes(c["v6_vs_v1"]) else "FAIL", "v6_skill_vs_v1": c["v6_vs_v1"]["skill"], "v6_p_vs_v1": c["v6_vs_v1"]["p"],
+                  "skill_vs_v5": c["vs_v5"]["skill"], "v5_label": "BEATS_V1" if _passes(c["v5_vs_v1"]) else "FAIL",
+                  "v3_label": "BEATS_V1" if _passes(c["v3_vs_v1"]) else "FAIL",
+                  "skill_vs_clim": c["vs_clim"]["skill"], "grade_vs_clim": c["vs_clim"]["grade"],
+                  "v6_skill_vs_clim": c["v6_vs_clim"]["skill"], "v1_skill_vs_clim": c["v1_vs_clim"]["skill"], "v1_grade_vs_clim": c["v1_vs_clim"]["grade"]}
+    return v
+
+
+def switch_advice(verdicts: dict, desk: Optional[dict] = None) -> dict:
+    """판단판을 58판으로 바꾸기를 제안할 만한가, 지금 판단판인 10판보다 58판을 권할 만한가(미리 고정한 기준, 자동 반영 아님 — 사용자 확인이 필요하다).
+    6판과의 비교는 보고만 한다. desk = {층: {칸: {"vs_v10": ...}}} — 같은 실행 안에서 다시 계산한 지금 판단판(58판: 자동 교체 기준, 없는 칸은 그 열쇠의 V58 값 = 판단판과 같음)."""
+    judged = [v for v in verdicts.values() if v["label"] != "NOT_EVALUABLE"]
+    n_pass = sum(v["label"] == "BEATS_V1" for v in judged)
+    n_pass10 = sum(v.get("v10_label") == "BEATS_V1" for v in judged)
+    n_pass6 = sum(v.get("v6_label") == "BEATS_V1" for v in judged)
+    n_pass5 = sum(v.get("v5_label") == "BEATS_V1" for v in judged)
+    n_pass3 = sum(v.get("v3_label") == "BEATS_V1" for v in judged)
+    worst = min((v["skill"] for v in judged if v.get("skill") is not None), default=None)
+    vs10 = [v["skill_vs_v10"] for v in judged if v.get("skill_vs_v10") is not None]
+    vs6 = [v["skill_vs_v6"] for v in judged if v.get("skill_vs_v6") is not None]
+    ok = bool(n_pass >= SWITCH_MIN_PASS and worst is not None and worst >= SWITCH_WORST)
+    prefer = bool(ok and vs10 and n_pass >= n_pass10 and float(np.mean(vs10)) > 0 and min(vs10) >= PREFER_WORST_VS_V6)
+    dv, stop = [], set()
+    for v in judged:
+        c = ((desk or {}).get(v.get("layer")) or {}).get(v.get("cell"))
+        d = c["vs_v10"]["skill"] if c and c.get("vs_v10") and c["vs_v10"].get("skill") is not None else v.get("skill_vs_v10")
+        dv.append(d)
+        if d is not None and v.get("skill_vs_v10") is not None and v["skill_vs_v10"] < d - DESK_STOP:
+            stop.add(v.get("layer"))
+    dmean = float(np.mean([x for x in dv if x is not None])) if desk is not None and any(x is not None for x in dv) else None
+    beats = bool(prefer and dmean is not None and float(np.mean(vs10)) > dmean)
+    return {"propose_switch": ok, "prefer_v58_over_v10": prefer, "n_pass": int(n_pass), "n_pass_v10": int(n_pass10), "n_pass_v6": int(n_pass6),
+            "n_pass_v5": int(n_pass5), "n_pass_v3": int(n_pass3), "n_judged": len(judged), "worst_skill_vs_v1": worst,
+            "mean_skill_vs_v10": float(np.mean(vs10)) if vs10 else None, "worst_skill_vs_v10": min(vs10) if vs10 else None,
+            "mean_skill_vs_v6": float(np.mean(vs6)) if vs6 else None, "worst_skill_vs_v6": min(vs6) if vs6 else None,
+            "rule": f"BEATS_V1 {SWITCH_MIN_PASS}개 이상이고 1판 대비 기량이 {SWITCH_WORST} 아래인 열쇠가 없음",
+            "rule_prefer": f"위 기준을 채우고, 통과 수가 10판(같은 실행에서 다시 계산) 이상, 10판 대비 기량 평균 > 0, 10판 대비 기량이 {PREFER_WORST_VS_V6} 아래인 열쇠가 없음",
+            "desk_study": DESK_STUDY, "mean_skill_vs_v10_desk": dmean, "beats_desk": beats, "stop_layers": sorted(x for x in stop if x), "auto_switch": bool(beats and not stop),
+            "rule_desk": f"권함을 채우고, 10판 대비 기량 평균이 같은 실행에서 다시 계산한 지금 판단판({DESK_STUDY})의 것보다 크고, 판정 칸이 판단판보다 {DESK_STOP} 넘게 나쁜 층이 없음"}
+
+
+# ---------------------------------------------------------------- 모형
+def model_of(layers: dict, data_info: dict, smoke: bool) -> dict:
+    """V58 을 실시간으로 낼 수 있는 모형: 층 설정·서고(6판 그대로) + 10판 낙폭 규칙 + 업종 요인 규칙(그날 b·σ_e², 같은 날 시장 층 6판 σ_M 이 필요)."""
+    lab, r6 = L58(), R6()
+    m = {"study": STUDY, "lab_version": lab.LAB_VERSION, "base_model": "desk-engine-v6 (같은 실행에서 다시 계산)",
+         "data_end": DATA_END, "smoke": smoke, "horizons": list(lab.HORIZONS), "taus": list(lab.TAUS), "events": list(lab.EVENTS),
+         "kinds": list(lab.KINDS), "alpha_family": ALPHA,
+         "dd_rule": {"mix": lab.L10.MIX, "pool": "logit average where regime inputs are known, else linear (v10)", "reg_weight": {"industry": lab.W_REG_IND, "stock": lab.W_REG_STK}, "pool_rule": "sigmoid((1 - w_reg) * logit(v6) + w_reg * logit(REG)) where regime inputs are known", "pool_eps": lab.POOL_EPS, "z90": lab.L10.Z90, "beta_discrete": lab.L10.BETA_DISCRETE, "dd_log": lab.V.DD_LOG,
+                     "monotone_over_horizons": True, "kind": "v10: 0.5 * v6 + 0.5 * normal barrier; v31 industry and stock: barrier width scaled by market regime ratio x market tail ratio, width base = 63-day base x sqrt(h / 63), 63-day base = symmetric width (industry) or downside half-width (stock); v30 barrier = two-variance normal mixture (fat tails); v31 = mixture scaled so its 10-90% quantile width equals the v6 width; v32 = logit average of v6 and REG where regime inputs are known; v33 = excess kurtosis decays as sqrt(21/h) instead of 21/h"},
+         "regime_rule": {"layers": ["industry", "stock"], "match": {"industry": "same origin", "stock": f"latest market origin within {lab.ASOF_DAYS} days"},
+                         "stock_market": "SPY", "width_base": {"industry": "((q0.9 - q0.1) / (2 * z0.9))(63) * rho_rel * sqrt(h / 63), rho_rel = clip(rho / same-origin industry median rho, 0.5, 2), rho = ((q0.5 - q0.1) / z0.9) / ((q0.9 - q0.1) / (2 * z0.9)) at 63d", "stock": "((q0.5 - q0.1) / z0.9)(63) * sqrt(h / 63)"}, "anchor_h": lab.ANCHOR_H, "rel_min": lab.REL_MIN, "share_window": [lab.BETA_WIN, lab.BETA_MIN],
+                         "hist_windows": [[lab.HIST_SHORT, lab.HIST_SHORT_MIN], [lab.HIST_LONG, lab.HIST_LONG_MIN]],
+                         "norm_window": [lab.NORM_WIN, lab.NORM_MIN], "k_clip": [lab.K_LO, lab.K_HI],
+                         "tail_ratio": "ks = k* / median(k* over previous market origins), k* = implied barrier sigma of market V10 drawdown prob / sigma_M6, clip like kt",
+                         "implied_bisection": [lab.IMPLIED_LO, lab.IMPLIED_HI, lab.IMPLIED_ITERS],
+                         "sigma_r": "sigma_base * sqrt(w * kappa^2 + 1 - w), kappa = clip(kt * ks, 0.5, 2) (ks unknown -> kt), w = corr252(a, m)^2, kt = k / median(k over previous market origins), "
+                                    "k = sigma_M6(h) / (sqrt(h) * exp((ln s21 + ln s252) / 2))",
+                         "kappa_unknown": 1.0, "drift": "industry m + 2 * (own - m), stock own; m = same-origin median of 6판 q0.5 per horizon in the layer (>= rel_min assets, else own)", "drift_lam": {"industry": lab.IND_LAM, "stock": 1.0}, "credit": "kappa_58 = clip(kappa * cs ** credit_pow, 0.5, 2), cs = clip(BAA10Y / median(previous window, industry 756 days (min 600), stock 252 days (min 200)), 0.5, 2), latest value within 10 days, unknown -> kappa", "credit_pow": {"industry": lab.CS_POW_IND, "stock": lab.CS_POW_STK}, "credit_series": CS_SERIES, "credit_window": {"industry": [lab.CS_WIN, lab.CS_MIN], "stock": [lab.CS_WIN_STK, lab.CS_MIN_STK]}, "term": "cs_eff = cs * g, g = mult if min(T10Y3M over the trailing window, same day included) < 0 and that day T10Y3M >= 0 (re-steepened after an inversion) else 1, latest value within 10 days, unknown -> 1; cs unknown -> kappa", "term_series": TS_SERIES, "industrial": "cs_eff = cs * g * h (h = 1: cs_eff = cs * g, unknown stays unknown; h > 1: unknown cs * g -> 1), h = mult if log(INDPRO[m] / INDPRO[m - 12]) < 0 for the latest month m known on the origin (month m known from the 1st of m + 2, within 62 days) else 1, unknown -> 1", "industrial_series": IP_SERIES, "industrial_rule": {"yoy": lab.IP_YOY, "lag_months": lab.IP_LAG, "asof": lab.IP_ASOF, "mult": {"industry": lab.IP_MULT_IND, "stock": lab.IP_MULT_STK}, "confirm_cs": lab.IP_CONFIRM_CS}, "credit_confirm": "stock: h only where the credit ratio cs (before the term multiplier) >= confirm_cs, else 1; cs unknown -> 1. industry: no h (v56)", "sahm": "industry: cs_eff = cs * g * s (same unknown handling as h), s = mult if SAHMREALTIME[m] >= thr and SAHMREALTIME[m] > SAHMREALTIME[m - rise] for the latest month m known on the origin (month m known from the 1st of m + 2, within 62 days) else 1, unknown -> 1; stock uses h", "sahm_series": SAHM_SERIES, "sahm_rule": {"thr": lab.SAHM_THR, "rise": lab.SAHM_RISE, "lag_months": lab.SAHM_LAG, "asof": lab.SAHM_ASOF, "mult": {"industry": lab.SAHM_MULT_IND, "stock": 1.0}}, "term_rule": {"win": [lab.TS_WIN, lab.TS_MIN], "mult": {"industry": lab.TS_MULT_IND, "stock": lab.TS_MULT_STK}, "asof": lab.TS_ASOF, "steep": lab.TS_STEEP}, "vol_rel": "not used (v39 rho_v dropped)", "fallback": "BAR10 (w or width unknown)"},
+         "tail_rule": {"layers": ["industry", "stock"], "weight_high": lab.TAIL_PI, "excess_kurtosis_21d": lab.TAIL_K21,
+                       "kurtosis": "K_h = k21 * sqrt(21 / h)", "scales": "c_high^2 = 1 + d, c_low^2 = 1 - d * w / (1 - w), d = sqrt(K_h * (1 - w) / (3 w))",
+                       "c_low": [round(float(x), 6) for x in lab.tail_scales()[0]], "c_high": [round(float(x), 6) for x in lab.tail_scales()[1]],
+                       "match": [round(float(x), 6) for x in lab.match_scale()], "match_rule": "a_h solves (1 - w) * Phi(z0.9 / (a c_low)) + w * Phi(z0.9 / (a c_high)) = 0.9; widths sigma * a_h * c",
+                       "prob": "(1 - w) * barrier(mu, sigma * a * c_low) + w * barrier(mu, sigma * a * c_high)"},
+         "layers": {}}
+    for name, r in layers.items():
+        if r is None:
+            continue
+        lm = r6.layer_model(r["Ps"], r["out"])
+        lm.update(library=f"library_{name}.csv", borrow_library="library_industry.csv" if r["P"].get("borrow") is not None else None,
+                  cells={k: {"grade": c["vs_clim"]["grade"], "skill": c["vs_clim"]["skill"], "p": c["vs_clim"]["p"],
+                             "evaluable": c["vs_clim"]["evaluable"], "grade_vs_v1": c["vs_v1"]["grade"], "skill_vs_v1": c["vs_v1"]["skill"],
+                             "grade_vs_v6": c["vs_v6"]["grade"], "skill_vs_v6": c["vs_v6"]["skill"],
+                             "grade_vs_v10": c["vs_v10"]["grade"], "skill_vs_v10": c["vs_v10"]["skill"]} for k, c in r["cells"].items()})
+        m["layers"][name] = lm
+    m["data"] = data_info
+    return m
+
+
+def now_reading(layers: dict, fr: dict) -> Optional[dict]:
+    """시장의 마지막 날 읽기(보고용): 6판 실시간 경로 → BAR10·V10. 시장 층은 V58 = V10 이다."""
+    lab, r6 = L58(), R6()
+    r = layers.get("market")
+    st = None if r is None else lab.L6.latest_state6(fr["mlp"], None, fr.get("lvix"))
+    if st is None:
+        return None
+    libs, blibs = r6.live_libs(r, layers.get("industry"))
+    f = lab.L6.forecast_live6(libs, r6.layer_model(r["Ps"], r["out"]), st, blibs)
+    pbar, p10 = lab.L10.v10_live(f["q"]["V6"], f["p"]["V6"])
+    num = lambda a: [None if not np.isfinite(v) else float(v) for v in a]  # noqa: E731
+    return {"date": str(st["date"].date()), "dd": float(math.expm1(st["x"][0])),
+            "rows": [{"h": h, "p_v10": num(p10[hi]), "dd_bar": num([pbar[hi]])[0], "p_v6": num(f["p"]["V6"][hi]), "p_v1": num(f["p"]["ENS1"][hi]),
+                      "p_clim": num(f["p"]["CLIM"][hi]), "q_v6": num(f["q"]["V6"][hi])} for hi, h in enumerate(lab.HORIZONS)]}
+
+
+def market_ratios(market: dict, fr: dict) -> tuple:
+    """시장 층 → (정렬된 기준일, k̃, k̃*). 두 배율의 기준일 순서는 같다."""
+    lab = L58()
+    md, kt = lab.market_ratio(market["mq"]["date"], market["mq"]["q"], fr["mlp"])
+    md2, ks = lab.market_tail_ratio(market["mq"]["date"], market["mq"]["q"], market["mq"]["p"])
+    assert np.array_equal(md, md2)
+    return md, kt, ks
+
+
+def industry_ctx(Ps: Optional[dict], fr: dict, market: Optional[dict]) -> Optional[dict]:
+    """업종 층의 국면 입력: 점마다 w(업종 일 수익·시장 로그 가격, 기준일까지)와 같은 기준일 시장 k̃(시장 층 6판 분위수·시장 과거 변동성). 하나라도 없으면 None."""
+    lab = L58()
+    if Ps is None or market is None or market.get("mq") is None or fr.get("ind") is None:
+        return None
+    P = Ps["base"]
+    w = lab.share_inputs(fr["ind"], fr["mlp"], list(P["names"]), P["asset"], P["date"])
+    md, kt, ks = market_ratios(market, fr)
+    kr, kss = lab.ratio_at(P["date"], md, kt), lab.ratio_at(P["date"], md, ks)
+    c = lab.credit_ratio(fr.get("cs"), P["date"], lab.CS_WIN, lab.CS_MIN) * lab.term_mult(fr.get("ts"), P["date"], mult=lab.TS_MULT_IND, steep=lab.TS_STEEP)   # 56판(지금 판단판) 업종 c̃ — 같은 실행 안 판단판 비교(cs_desk)
+    return {"w": w, "kt": lab.combine_ratio(kr, kss), "kr": kr, "ks": kss, "down": "rel", "mu": "spread", "lam": lab.IND_LAM, "cs": c, "cs_desk": c, "cs_pow": lab.CS_POW_IND, "wreg": lab.W_REG_IND}
+
+
+def credit_spread(smoke: bool, fr: dict) -> Optional[pd.Series]:
+    """신용 스프레드 일 시계열(%p, DATA_END 까지). VM 의 FRED 캐시 data/cache/fred_BAA10Y.csv 만 읽는다(네트워크 없음). 스모크는 시장 가격의 21일 변동성으로 만든 가짜. 없으면 None."""
+    if smoke:
+        rm = fr["mlp"].astype(float).diff()
+        return (1.5 + 60.0 * rm.rolling(21, min_periods=15).std()).dropna()
+    p = PROJECT_ROOT / "data" / "cache" / f"fred_{CS_SERIES}.csv"
+    if not p.exists():
+        return None
+    c = pd.read_csv(p, index_col=0, parse_dates=True).iloc[:, 0]
+    c = pd.to_numeric(c, errors="coerce").dropna()
+    c = c[c.index <= pd.Timestamp(DATA_END)]
+    return c if len(c) else None
+
+
+def term_spread(smoke: bool, fr: dict) -> Optional[pd.Series]:
+    """장단기 금리차 일 시계열(%p, DATA_END 까지). VM 의 FRED 캐시 data/cache/fred_T10Y3M.csv 만 읽는다(네트워크 없음). 스모크는 시장 가격의 63일 변동성으로 만든 가짜(위기에 0 아래). 없으면 None."""
+    if smoke:
+        rm = fr["mlp"].astype(float).diff()
+        v = rm.rolling(63, min_periods=40).std()
+        return (0.5 - 2.0 * (v / v.median() - 1.0)).dropna()                   # 63일 변동성이 전체 중앙값의 1.25배를 넘으면 역전
+    p = PROJECT_ROOT / "data" / "cache" / f"fred_{TS_SERIES}.csv"
+    if not p.exists():
+        return None
+    t = pd.read_csv(p, index_col=0, parse_dates=True).iloc[:, 0]
+    t = pd.to_numeric(t, errors="coerce").dropna()
+    t = t[t.index <= pd.Timestamp(DATA_END)]
+    return t if len(t) else None
+
+
+
+def industrial_production(smoke: bool, fr: dict) -> Optional[pd.Series]:
+    """산업 생산 월 시계열(INDPRO 지수, DATA_END 까지). VM 의 FRED 캐시 data/cache/fred_INDPRO.csv 만 읽는다(네트워크 없음). 스모크는 시장 가격의 달 끝 값으로 만든 가짜(시장이 1년 전보다 낮으면 h). 없으면 None."""
+    if smoke:
+        p = np.exp(fr["mlp"].astype(float))
+        p.index = pd.DatetimeIndex(p.index)
+        return p.groupby(p.index.to_period("M")).last().to_timestamp(how="start")
+    p = PROJECT_ROOT / "data" / "cache" / f"fred_{IP_SERIES}.csv"
+    if not p.exists():
+        return None
+    v = pd.read_csv(p, index_col=0, parse_dates=True).iloc[:, 0]
+    v = pd.to_numeric(v, errors="coerce").dropna()
+    v = v[v.index <= pd.Timestamp(DATA_END)]
+    return v if len(v) else None
+
+
+
+def sahm_rule(smoke: bool, fr: dict) -> Optional[pd.Series]:
+    """실시간 삼 법칙 월 시계열(SAHMREALTIME, %p, DATA_END 까지). VM 의 FRED 캐시 data/cache/fred_SAHMREALTIME.csv 만 읽는다(네트워크 없음). 스모크는 3 × (시장 63일 변동성 / 중앙값 − 1)의 달 끝 값으로 만든 가짜. 없으면 None."""
+    if smoke:
+        rm = fr["mlp"].astype(float).diff()
+        v = rm.rolling(63, min_periods=40).std()
+        v = (3.0 * (v / v.median() - 1.0)).dropna()                              # 63일 변동성이 중앙값의 1.17배를 넘으면 0.5
+        v.index = pd.DatetimeIndex(v.index)
+        return v.groupby(v.index.to_period("M")).last().to_timestamp(how="start")
+    p = PROJECT_ROOT / "data" / "cache" / f"fred_{SAHM_SERIES}.csv"
+    if not p.exists():
+        return None
+    v = pd.read_csv(p, index_col=0, parse_dates=True).iloc[:, 0]
+    v = pd.to_numeric(v, errors="coerce").dropna()
+    v = v[v.index <= pd.Timestamp(DATA_END)]
+    return v if len(v) else None
+
+
+def stock_returns(smoke: bool, names: list) -> tuple:
+    """종목 일 단순 수익 표(열 = 종목)와 종목 층 시장(SPY) 로그 가격 — 2판 stock_points 와 같은 자료·같은 달력·같은 채움(국면 입력 w 에만 쓴다)."""
+    lab, r1 = L58(), R1()
+    if smoke:
+        m, assets = lab.V.synthetic_panel(n_assets=14, n_days=6400, seed=11)
+        return pd.DataFrame({k: np.expm1(assets[k].diff()) for k in names if k in assets}), m
+    from core import market_data as md
+
+    spy = r1._adj(md._load_store(md._store_path("SPY", "1d")))
+    if spy is None or spy.dropna().empty:
+        return None, None
+    spy = spy.dropna()
+    spy = spy[spy.index <= DATA_END]
+    cal = spy.index[spy.index >= "1995-01-01"]
+    mlp = np.log(spy.reindex(cal))
+    cols = {}
+    for t in names:
+        st = r1._adj(md._load_store(md._store_path(t, "1d")))
+        if st is None or st.dropna().empty:
+            continue
+        cols[t] = np.expm1(np.log(st.reindex(cal).ffill(limit=r1.STOCK_FFILL)).diff()).astype(np.float32)
+    return pd.DataFrame(cols, index=cal), mlp
+
+
+def stock_ctx(Ps: Optional[dict], smoke: bool, market: Optional[dict], fr: dict) -> Optional[dict]:
+    """종목 층의 국면 입력: 점마다 w(종목·SPY 일 수익, 기준일까지)와 기준일 이전 31일 안의 가장 최근 시장 기준일 k̃, down = True(63일 바탕 = 아래쪽 반폭). 하나라도 없으면 None."""
+    lab = L58()
+    if Ps is None or market is None or market.get("mq") is None:
+        return None
+    P = Ps["base"]
+    ret, smlp = stock_returns(smoke, list(P["names"]))
+    if ret is None or smlp is None:
+        return None
+    w = lab.share_inputs(ret, smlp, list(P["names"]), P["asset"], P["date"])
+    del ret
+    md, kt, ks = market_ratios(market, fr)
+    kr, kss = lab.ratio_asof(P["date"], md, kt), lab.ratio_asof(P["date"], md, ks)
+    c0 = lab.credit_ratio(fr.get("cs"), P["date"], lab.CS_WIN_STK, lab.CS_MIN_STK)
+    c = c0 * lab.term_mult(fr.get("ts"), P["date"], mult=lab.TS_MULT_STK, steep=lab.TS_STEEP)   # 53판 c̃·g
+    h = lab.ip_mult(fr.get("ip"), P["date"], mult=lab.IP_MULT_STK)
+    return {"w": w, "kt": lab.combine_ratio(kr, kss), "kr": kr, "ks": kss, "down": True, "mu": "own", "cs": lab.ip_cs(c, lab.confirm_mult(h, c0)), "cs_desk": lab.ip_cs(c, h), "cs_pow": lab.CS_POW_STK, "wreg": lab.W_REG_STK}
+
+
+def run(smoke: bool, ckpt: Optional[Path] = None) -> tuple:
+    lab = L58()
+    fr, sets, data_info = R6().build_points(smoke)
+    fr["cs"] = credit_spread(smoke, fr)                                       # 58판
+    cs = fr["cs"]
+    fr["ts"] = term_spread(smoke, fr)                                         # 58판
+    ts = fr["ts"]
+    fr["ip"] = industrial_production(smoke, fr)                               # 58판(종목)
+    ip = fr["ip"]
+    fr["sahm"] = sahm_rule(smoke, fr)                                         # 55판(업종 — 56판부터 쓰지 않음, 자료 정보에만)
+    sm = fr["sahm"]
+    data_info = dict(data_info, sahm={"series": SAHM_SERIES, "source": "FRED (VM cache)" if not smoke else "synthetic", "n": 0 if sm is None else int(len(sm)),
+                                      "first": None if sm is None else str(sm.index[0].date()), "last": None if sm is None else str(sm.index[-1].date())})
+    data_info = dict(data_info, industrial={"series": IP_SERIES, "source": "FRED (VM cache)" if not smoke else "synthetic", "n": 0 if ip is None else int(len(ip)),
+                                            "first": None if ip is None else str(ip.index[0].date()), "last": None if ip is None else str(ip.index[-1].date())})
+    data_info = dict(data_info, term={"series": TS_SERIES, "source": "FRED (VM cache)" if not smoke else "synthetic", "n": 0 if ts is None else int(len(ts)),
+                                      "first": None if ts is None else str(ts.index[0].date()), "last": None if ts is None else str(ts.index[-1].date())})
+    data_info = dict(data_info, credit={"series": CS_SERIES, "source": "FRED (VM cache)" if not smoke else "synthetic", "n": 0 if cs is None else int(len(cs)),
+                                        "first": None if cs is None else str(cs.index[0].date()), "last": None if cs is None else str(cs.index[-1].date())})
+    layers = {}
+    for name in LAYERS:
+        ctx = (industry_ctx(sets[name], fr, layers.get("market")) if name == "industry" else
+               stock_ctx(sets[name], smoke, layers.get("market"), fr) if name == "stock" else None)
+        layers[name] = run_layer(name, sets[name], ckpt, smoke, ctx)
+    verdicts = verdicts_of(layers)
+    summary = {k: (f"{v['label']} · 등급 {v['grade']}" + ("" if v["label"] == "NOT_EVALUABLE" else
+                                                         f" · 1판 대비 기량 {v['skill']:+.3f} · p {v['p']:.4f} · 6판 대비 {v['skill_vs_v6']:+.3f}"))
+               for k, v in verdicts.items()}
+    meta = lambda r: {"n_points": int(len(r["P"]["date"])), "n_assets": len(r["P"]["names"]), "calibrate": bool(r["out"]["calibrate"]),  # noqa: E731
+                      "dd_harx": bool(r["out"]["dd_harx"]), "first_origin": str(r["P"]["date"][0]), "last_origin": str(r["P"]["date"][-1]),
+                      "dd": r["dd"], "regime": r["regime"], "holdout": r["holdout"]}
+    for n, r in layers.items():
+        if r is not None:
+            r["name"] = n
+    desk = {n: r["desk"] for n, r in layers.items() if r is not None and r.get("desk") is not None}
+    res = {"study": STUDY, "rules_version": RULES_VERSION, "lab_version": lab.LAB_VERSION, "smoke": smoke, "data_end": DATA_END,
+           "judged_end": JUDGED_END, "family": {"keys": [k for k, _, _ in FAMILY], "alpha": ALPHA, "alpha_expr": "0.05/8"},
+           "verdicts": verdicts, "switch_advice": switch_advice(verdicts, desk or None), "desk": {"study": DESK_STUDY, "cells": desk}, "summary": summary, "data": data_info, "limits": LIMITS,
+           "layers": {n: None if r is None else meta(r) for n, r in layers.items()},
+           "cells": {n: None if r is None else {"cells": r["cells"]} for n, r in layers.items()},
+           "now": now_reading(layers, fr)}
+    return res, layers, model_of(layers, data_info, smoke)
+
+
+# ---------------------------------------------------------------- 보고서
+def report(res: dict) -> str:
+    lab, r1 = L58(), R1()
+    _f, _pct, KN, LN = r1._f, r1._pct, r1.KIND_NAMES, r1.LAYER_NAMES
+    adv = res["switch_advice"]
+    yn = lambda b: "제안함" if b else "제안하지 않음"  # noqa: E731
+    cmp = lambda d, g=True: f"{_f(d['skill'])} ({_f(d['p'], '{:.3f}')}" + (f", {d['grade']})" if g else ")")  # noqa: E731
+    pp = lambda x: _f(x, "{:.1%}")  # noqa: E731
+    out = [f"# {STUDY} — 판단 엔진 58판: 종목 산업 생산 배율을 신용이 확인한 날만(c̃ ≥ 1), 업종은 56판 그대로(V58) 대 1판 앙상블", ""]
+    if res["smoke"]:
+        out += ["**스모크(가짜 자료) 실행 — 숫자에 뜻이 없다.**", ""]
+    out += ["## 한눈에", "",
+            "- 무엇을 했나: 6판을 같은 실행에서 그대로 다시 돌고 10판을 만든 뒤, 업종·종목 층의 15% 낙폭 확률만 **로짓 평균 σ((1 − w_r)·logit 6판 + w_r·logit REG58), w_r = 업종 {lab.W_REG_IND:g} · 종목 {lab.W_REG_STK:g}(41판 0.5)** 로 바꿨다(V58, 국면 입력이 없는 점은 확률 평균, 그 뒤 기간 누적 최댓값). "
+            f"REG58 은 10판 BAR10 과 같은 닫힌 식을 **분산 두 갈래 혼합 정규로 섞어**(폭 σ·c_저 무게 {1 - lab.TAIL_PI:.1f}, σ·c_고 무게 {lab.TAIL_PI:.1f}, 평균 분산 σ², 초과 첨도 **{lab.TAIL_K21}·√(21/h)**(32판은 21/h), **두 갈래 폭에 a_h 를 곱해 혼합의 10~90% 분위수 폭 = 6판 폭**) 폭 σ_58 = σ_바탕·√(w·κ² + 1 − w), **κ = clip(k̃·k̃*, {lab.K_LO}, {lab.K_HI})** 를 넣는다(κ 를 모르면 κ = 1 — 35판) — k̃* 는 시장 V10 낙폭 확률을 내는 폭 / 시장 6판 폭을 직전 기준일 중앙값으로 나눈 값(모르면 1) — **표류 μ = 업종 m + {lab.IND_LAM:g}·(자기 μ − m), 종목 자기 μ, m = 같은 기준일 같은 층 6판 중앙값들의 중앙값**(기간마다, 그날 아는 자산 {lab.REL_MIN}개 미만이면 자기 μ; 35판은 두 층 자기 μ, 36판은 m, 37판은 두 층 배율 {lab.DRIFT_LAM:g}, 38판은 업종 3; 6판 성분은 자기 μ) — **κ_58 = clip(κ · c̃^p, {lab.K_LO}, {lab.K_HI}), p = 업종 {lab.CS_POW_IND:g} · 종목 {lab.CS_POW_STK:g}(41판 그대로, 42판 1.5·2), c̃ = clip(신용 스프레드 BAA10Y / 직전 창 중앙값, {lab.K_LO}, {lab.K_HI}), 창 = 업종 {lab.CS_WIN}일 · 종목 {lab.CS_WIN_STK}일**(58판, {lab.CS_ASOF}일 안의 가장 최근 값, 모르면 κ 그대로 — 1986 이전; 39판 ρ_v 는 버림) — **56판까지: 업종 층 c̃ 에 실업 배율 s = {lab.SAHM_MULT_IND:g}(쓰지 않음 — 55판 멈춤) 를 곱한다(기준일에 아는 가장 최근 달의 실시간 삼 법칙 SAHMREALTIME ≥ {lab.SAHM_THR:g} 이고 {lab.SAHM_RISE}달 전보다 큼, m 월은 m+2 월 1일부터 안다; 아니면 1, 1960 이전 모름 = 1)** — **58판: 종목 층 실물 배율 h = {lab.IP_MULT_STK:g} 를 신용이 확인한 날만 — 신용 스프레드 비율 c̃(금리차 g 를 곱하기 전) ≥ {lab.IP_CONFIRM_CS:g}, 아니면 1; 업종 h = {lab.IP_MULT_IND:g}(쓰지 않음 — 54·57판 멈춤)(54판 실물 배율 h: 기준일에 아는 가장 최근 달의 산업 생산 INDPRO 12개월 로그 변화 < 0, m 월은 m+2 월 1일부터 안다), 아니면 1(모르면 1; h > 1 이면 c̃ 를 모르는 점도 1·h)** — **53판(지금 판단판): c̃ 에 금리차 배율 g 를 곱한다, g = 업종 {lab.TS_MULT_IND:g}(쓰지 않음 — 52판 멈춤) · 종목 {lab.TS_MULT_STK:g}(장단기 금리차 T10Y3M 이 기준일까지 직전 {lab.TS_WIN}일 안에 한 번이라도 0 아래였고 그날 값은 0 이상 — 역전 뒤 다시 가팔라짐), 아니면 1(모르면 1 — 1982 이전; 50·51판은 역전 중에도 g)** — **바탕은 63일 폭 × √(h/63)** — 63일 폭은 업종 6판 대칭 폭 (q0.9 − q0.1)/(2·z0.9) × **ρ_rel(아래쪽 반폭 / 대칭 폭을 같은 기준일 업종 중앙값으로 나눈 값, 0.5~2)**, 종목 6판 아래쪽 반폭 (q0.5 − q0.1)/z0.9, w 는 기준일까지 {lab.BETA_WIN}일 업종·시장 일 로그 수익의 결정 계수, "
+            f"k = 같은 기준일 시장 층 6판 폭 / (√h·시장 과거 변동성 exp((ln s{lab.HIST_SHORT} + ln s{lab.HIST_LONG})/2)), k̃ = k / 직전 시장 기준일 {lab.NORM_WIN}개의 k 중앙값"
+            f"({lab.K_LO}~{lab.K_HI} 로 자름). 업종은 같은 기준일 k̃, 종목은 기준일 이전 {lab.ASOF_DAYS}일 안의 가장 최근 시장 기준일 k̃(종목 w 는 SPY 대비). "
+            "배우는 값이 없다. 입력을 모르면 BAR10. 시장 층은 V58 = V10.",
+            "- 비교 대상: 1판 앙상블(ENS1, 판정), 10판(권함 기준, 지금 판단판), 6판·BAR10·5판·3판(보고) — 모두 같은 실행 안에서 원래 규칙 그대로 다시 계산.",
+            f"- 판정 8개(유의수준 0.05/8 = {ALPHA:.5f}).",
+            f"- 판단판 교체 제안 기준(미리 고정, 자동 반영 아님): {adv['rule']} → **{yn(adv['propose_switch'])}** "
+            f"(통과 {adv['n_pass']}/{adv['n_judged']}, 가장 나쁜 열쇠 {_f(adv['worst_skill_vs_v1'])}).",
+            f"- 10판보다 58판을 권하는 기준(미리 고정): {adv['rule_prefer']} → **{'58판을 권함' if adv['prefer_v58_over_v10'] else '58판을 권하지 않음'}** "
+            f"(10판 통과 {adv['n_pass_v10']}/{adv['n_judged']}, 6판 {adv['n_pass_v6']}, 5판 {adv['n_pass_v5']}, 3판 {adv['n_pass_v3']}, "
+            f"10판 대비 기량 평균 {_f(adv['mean_skill_vs_v10'])}, 가장 나쁜 열쇠 {_f(adv['worst_skill_vs_v10'])}; 6판 대비 평균 {_f(adv['mean_skill_vs_v6'])}, "
+            f"가장 나쁜 {_f(adv['worst_skill_vs_v6'])}).",
+            f"- 지금 판단판({adv['desk_study']}, 같은 6판 걸음·같은 점에서 국면 입력만 바꿔 다시 계산)과 견줌(미리 고정): {adv['rule_desk']} → **{'판단판 교체' if adv['auto_switch'] else '교체하지 않음'}** "
+            f"(판단판 10판 대비 평균 {_f(adv['mean_skill_vs_v10_desk'])}, 58판 {_f(adv['mean_skill_vs_v10'])}, 멈춤 층 {', '.join(adv['stop_layers']) or '없음'}).", "",
+            "## 판정 (V58 대 1판)", "",
+            "| 열쇠 | 층 | 칸 | 판정 | 1판 대비 기량 | p | 시대별 | 10판 대비 기량 (p, 등급) | 10판 판정 · 1판 대비 | 6판 대비 | 6판 판정 · 1판 대비 (p) | BAR10 대비 | 5판 · 3판 판정 |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for k, v in res["verdicts"].items():
+        h, kind = v["cell"].split(":")
+        eras = " · ".join(f"{n} {_f(s)}" for n, s in (v.get("eras") or {}).items()) or "—"
+        out.append(f"| {k} | {LN[v['layer']]} | {h}일 {KN[kind]} | {v['label']} | {_f(v.get('skill'))} | {_f(v.get('p'), '{:.4f}')} | {eras} | "
+                   f"{_f(v.get('skill_vs_v10'))} ({_f(v.get('p_vs_v10'), '{:.3f}')}, {v.get('grade_vs_v10', '—')}) | "
+                   f"{v.get('v10_label', '—')} · {_f(v.get('v10_skill_vs_v1'))} | {_f(v.get('skill_vs_v6'))} | "
+                   f"{v.get('v6_label', '—')} · {_f(v.get('v6_skill_vs_v1'))} ({_f(v.get('v6_p_vs_v1'), '{:.4f}')}) | "
+                   f"{_f(v.get('skill_vs_bar'))} | {v.get('v5_label', '—')} · {v.get('v3_label', '—')} |")
+    out += ["", "기량 = 1 − 손실(58판)/손실(비교 대상). 양수면 58판이 더 잘 맞혔다. 업종·종목 낙폭이 아닌 칸은 정의상 10판과 같다.", ""]
+    for name in LAYERS:
+        r = res["layers"].get(name)
+        cs = (res.get("cells") or {}).get(name)
+        out += [f"## {LN[name]} 층", ""]
+        if r is None or cs is None:
+            out += ["평가 불가 — 자료 없음", ""]
+            continue
+        out += [f"점 {r['n_points']:,}개 · 자산 {r['n_assets']}개 · 기준일 {r['first_origin']} ~ {r['last_origin']}", "",
+                "| 기간 | 58판 등급(대 평균) | 기량 | 58판 대 1판 (p, 등급) | 58판 대 10판 (p, 등급) | 58판 대 6판 (p, 등급) | 58판 대 BAR10 | REG58 대 BAR10 (p) | 10판 대 1판 | 2024-10~ 대 1판 / 대 6판 / 대 10판(보고) |",
+                "|---|---|---|---|---|---|---|---|---|---|"]
+        for key, c in cs["cells"].items():
+            h, kind = key.split(":")
+            if kind != "dd15":
+                continue
+            ho = (r["holdout"] or {}).get(key) or {}
+            out.append(f"| {h}일 | {c['vs_clim']['grade']} | {_f(c['vs_clim']['skill'])} | {cmp(c['vs_v1'])} | {cmp(c['vs_v10'])} | {cmp(c['vs_v6'])} | "
+                       f"{_f(c['vs_bar']['skill'])} | {cmp(c['reg_vs_bar'], False)} | {_f(c['v10_vs_v1']['skill'])} | "
+                       f"{_f(ho.get('skill_vs_v1'))} / {_f(ho.get('skill_vs_v6'))} / {_f(ho.get('skill_vs_v10'))} (n {ho.get('n_points', 0)}) |")
+        out += ["", "(15% 이상 빠질 확률 칸만 싣는다 — 다른 칸은 10판과 같다. 전체는 cells_<층>.json.)", ""]
+        fx = r.get("regime") or {}
+        if fx:
+            eras_n = list(next(iter(fx.values()))["by_era"])
+            cell = lambda x: (f"{pp(x.get('regime_share'))} (κ 앎 {pp(x.get('kt_share'))}) · w {_f(x.get('w'), '{:.2f}')} · κ {_f(x.get('kt'), '{:.2f}')} ({pp(x.get('kt_hi'))}↑ {pp(x.get('kt_lo'))}↓) · "  # noqa: E731
+                              f"{pp(x.get('sigma_r'))} / {pp(x.get('sigma_v6'))} / {pp(x.get('realized'))} · 아래/대칭 {_f(x.get('down_ratio'), '{:.2f}')} · 바탕/대칭 {_f(x.get('base_ratio'), '{:.2f}')} · "
+                              f"k̃* {pp(x.get('ks_share'))} 앎, 평균 {_f(x.get('ks'), '{:.2f}')} ({pp(x.get('ks_hi'))}↑ {pp(x.get('ks_lo'))}↓), k̃ 평균 {_f(x.get('kr'), '{:.2f}')}, 상관 {_f(x.get('corr_kr_ks'), '{:.2f}')} · "
+                              f"μ 바뀐 점 {pp(x.get('mu_moved'))}, |μ − 자기 μ| {pp(x.get('mu_gap'))} · 신용 c̃ {pp(x.get('cs_share'))} 앎, 평균 {_f(x.get('cs'), '{:.2f}')} ({pp(x.get('cs_hi'))}↑ {pp(x.get('cs_lo'))}↓)")
+            out += ["국면 입력(판정 기간): 이론값 폭을 낸 점의 비율(κ 를 아는 비율) · w 평균 · κ 평균 (κ ≥ 1.2 · ≤ 0.8 인 점의 비율) · σ_58 / 6판 대칭 σ / 실현 로그 수익 크기(√평균 제곱) · 아래쪽 반폭 / 대칭 폭 평균 · 58판 바탕 / 6판 대칭 폭 평균 · k̃* 를 아는 비율·평균(≥ 1.2 · ≤ 0.8 비율)·k̃ 평균·k̃ 와 k̃* 의 상관 · 이론값 μ 가 자기 μ 와 달라진 점의 비율·자기 μ 와의 차 평균 · 신용 스프레드 배율 c̃ 를 아는 비율·평균(≥ 1.2 · ≤ 0.8 인 점의 비율)", "",
+                    "| 기간 | 전체 | " + " | ".join(eras_n) + " |", "|---|---|" + "---|" * len(eras_n)]
+            for h, d in fx.items():
+                out.append(f"| {h}일 | {cell(d)} | " + " | ".join(cell(d['by_era'][e]) if e in d["by_era"] else "—" for e in eras_n) + " |")
+            out.append("")
+        dd = r.get("dd") or {}
+        if dd:
+            eras_n = list(next(iter(dd.values()))["by_era"])
+            out += ["낙폭 확률의 눈금(판정 기간, 결과를 아는 점): 실제 빈도 / 6판 / BAR10 / REG58 / V10 / V58", "",
+                    "| 기간 | 전체 | " + " | ".join(eras_n) + " |", "|---|---|" + "---|" * len(eras_n)]
+            cell = lambda x: " / ".join(pp(x.get(k)) for k in ("rate", "V6", "BAR10", "REG58", "V10", "V58"))  # noqa: E731
+            for h, d in dd.items():
+                out.append(f"| {h}일 | {cell(d)} | " + " | ".join(cell(d['by_era'][e]) if e in d["by_era"] else "—" for e in eras_n) + " |")
+            out.append("")
+    now = res.get("now")
+    if now:
+        out += ["## 시장의 지금 읽기 (설명용, 추천 아님)", "", f"기준일 {now['date']} · 1년 고점 대비 {_pct(now['dd'])}", "",
+                "| 기간 | 오를 확률 6판 / 1판 | 15% 이상 빠질 확률 10판(= 58판) / BAR10 / 6판 / 1판 / 평균 | 80% 구간 6판 |", "|---|---|---|---|"]
+        for row in now["rows"]:
+            band = lambda q: "—" if q[0] is None or q[4] is None else f"{_pct(math.expm1(q[0]))} ~ {_pct(math.expm1(q[4]))}"  # noqa: E731
+            out.append(f"| {row['h']}일 | " + " / ".join(_f(row[k][0], "{:.0%}") for k in ("p_v6", "p_v1")) + " | " +
+                       " / ".join([_f(row["p_v10"][1], "{:.0%}"), _f(row["dd_bar"], "{:.0%}")] +
+                                  [_f(row[k][1], "{:.0%}") for k in ("p_v6", "p_v1", "p_clim")]) + f" | {band(row['q_v6'])} |")
+        out.append("")
+    out += ["## 한계", ""] + [f"- {x}" for x in res["limits"]] + ["", "## 자료", "", "```", json.dumps(res["data"], ensure_ascii=False, indent=1), "```", ""]
+    return "\n".join(out)
+
+
+def _dump(path: Path, obj) -> None:
+    """작은 JSON(실행기는 256KB 넘는 파일을 저장소에 올리지 않는다)."""
+    path.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser()
+    p.add_argument("--out", required=True)
+    p.add_argument("--checkpoint", required=True)
+    p.add_argument("--smoke", action="store_true")
+    a = p.parse_args(argv)
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    Path(a.checkpoint).mkdir(parents=True, exist_ok=True)
+    global CLOCK
+    night = NIGHT()
+    CLOCK = None if a.smoke else night.Clock()
+    if not a.smoke:
+        night.govern()
+        log(f"코어 {night.cores_at(time.time())}개로 시작(늘 1개, KST 0~8시 2개까지)")
+    try:
+        _check(LOAD_SECONDS, "자료 읽기")
+        res, layers, model = run(a.smoke, Path(a.checkpoint))
+    except night.Paused as e:
+        log(f"멈춤 — {e}")
+        return night.EXIT_PAUSED
+    clean = R1()._clean
+    res, model = clean(res), clean(model)
+    lab = L58()
+    for name in LAYERS:
+        r = layers.get(name)
+        df = pd.DataFrame(columns=["dd"]) if r is None else lab.L6.export_library6(r["Ps"]["short"])
+        df.to_csv(out / f"library_{name}.csv", index=False)
+    cells = res.pop("cells")
+    for name in LAYERS:
+        _dump(out / f"cells_{name}.json", cells.get(name))
+    (out / "REPORT.md").write_text(report(dict(res, cells=cells)), encoding="utf-8")
+    _dump(out / "model.json", model)
+    _dump(out / "results.json", res)
+    print(json.dumps(res["summary"], ensure_ascii=False), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
