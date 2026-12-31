@@ -250,7 +250,13 @@ HOW_TO_V59 = (
      "SPY 가 200일치보다 짧거나 묵은 날에도 1배입니다. 업종에는 곱하지 않습니다(54·55·57판 검증에서 업종은 나빠짐). 53판의 금리 곡선 배율(종목)은 그대로입니다. "
      "수익 범위·오를 확률·시장을 이길 확률·시장 줄은 10판과 같습니다(검증 결과: 8칸 중 5칸 통과, 종목 3개월 낙폭 확률이 10판·58판보다 더 잘 맞음(업종은 58판과 같음) — 층마다의 조합은 같은 자료에서 골랐고, 최근 시대(S2) 종목은 58판보다 나았지만 10판보다는 여전히 덜 맞았음)."),
 )
-HOW_TO_BY_LAB = {"desk-engine-lab/v3": HOW_TO_V3, "desk-engine-lab/v10": HOW_TO_V10, "desk-engine-lab/v35": HOW_TO_V35, "desk-engine-lab/v40": HOW_TO_V40, "desk-engine-lab/v41": HOW_TO_V41, "desk-engine-lab/v44": HOW_TO_V44, "desk-engine-lab/v48": HOW_TO_V48, "desk-engine-lab/v53": HOW_TO_V53, "desk-engine-lab/v56": HOW_TO_V56, "desk-engine-lab/v58": HOW_TO_V58, "desk-engine-lab/v59": HOW_TO_V59}
+HOW_TO_V63 = (
+    ("63판 모형으로 읽는 중", "이 판단판은 검증 연구 desk-engine-v63 의 모형(V63)을 읽습니다(2026-12-31, 미리 고정한 교체·권함 기준을 채우고 같은 실행에서 다시 계산한 59판보다 나아 바꿈). 59판과 같고, "
+     "시장이 평온한 날 — 그날 SPY 가 지난 200 거래일 평균(로그 가격) 이상 — 에는 종목의 3개월 낙폭 확률을 조금 낮춥니다(신용·금리 곡선·산업 생산을 곱한 배율에 1/1.05 를 더 곱함). "
+     "SPY 가 평균 아래이거나 추세를 모르는 날은 59판 그대로입니다. 업종에는 곱하지 않습니다. "
+     "수익 범위·오를 확률·시장을 이길 확률·시장 줄은 10판과 같습니다(검증 결과: 8칸 중 5칸 통과, 종목 3개월 낙폭 확률이 10판·59판보다 더 잘 맞음(업종은 59판과 같음) — 방향은 같은 자료의 62판 결과를 보고 정했고, 최근 시대(S2) 종목은 59판보다 나았지만 10판보다는 여전히 덜 맞았음)."),
+)
+HOW_TO_BY_LAB = {"desk-engine-lab/v3": HOW_TO_V3, "desk-engine-lab/v10": HOW_TO_V10, "desk-engine-lab/v35": HOW_TO_V35, "desk-engine-lab/v40": HOW_TO_V40, "desk-engine-lab/v41": HOW_TO_V41, "desk-engine-lab/v44": HOW_TO_V44, "desk-engine-lab/v48": HOW_TO_V48, "desk-engine-lab/v53": HOW_TO_V53, "desk-engine-lab/v56": HOW_TO_V56, "desk-engine-lab/v58": HOW_TO_V58, "desk-engine-lab/v59": HOW_TO_V59, "desk-engine-lab/v63": HOW_TO_V63}
 
 
 def live_score_block(ls: Optional[dict]) -> str:
