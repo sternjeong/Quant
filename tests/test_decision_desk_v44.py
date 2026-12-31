@@ -50,7 +50,7 @@ def _snap(w, credit):
 
 
 def test_setting_is_v44():
-    assert dd.MODEL_STUDY in ("desk-engine-v44", "desk-engine-v48", "desk-engine-v53", "desk-engine-v56")  # 2026-12-29 판단판은 56판(tests/test_decision_desk_v56.py)
+    assert dd.MODEL_STUDY in ("desk-engine-v44", "desk-engine-v48", "desk-engine-v53", "desk-engine-v56", "desk-engine-v58")  # 2026-12-29 판단판은 58판(tests/test_decision_desk_v58.py)
     assert dd.engine_of({"lab_version": "desk-engine-lab/v44"})[1] is dd._predict_v44
     v44 = {"lab_version": "desk-engine-lab/v44"}
     assert dd.side_by_side(v44) and dd.uses_regime(v44) and dd.uses_credit(v44) and not dd.uses_credit({"lab_version": "desk-engine-lab/v35"})
