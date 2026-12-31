@@ -1,0 +1,25 @@
+{
+  "id": "desk-engine-v62",
+  "title": "판단 엔진 62판 — 종목 층에 시장 추세 배율(SPY 가 200일 평균 아래인 날 1.1)을 더하고 나머지는 지금 판단판(59판) 그대로 둔 것이 1판 앙상블보다 3개월 수익 분포·15% 낙폭 확률·시장 초과 확률을 잘 맞혔나(1~61판과 같은 자료·같은 점, 10판·같은 실행에서 다시 계산한 59판과도 비교)",
+  "entrypoint": "research/jobs/desk-engine-v62/run.py",
+  "args": [],
+  "timeout_seconds": 10800,
+  "max_attempts": 3,
+  "resumable": true,
+  "outputs": [
+    "results.json",
+    "REPORT.md",
+    "model.json",
+    "cells_market.json",
+    "cells_industry.json",
+    "cells_stock.json",
+    "library_market.csv",
+    "library_industry.csv",
+    "library_stock.csv"
+  ],
+  "summary_from": "summary",
+  "priority": 5,
+  "revision": 1,
+  "max_memory_mb": 4096,
+  "max_runs": 500
+}
