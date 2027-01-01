@@ -1,0 +1,25 @@
+{
+  "id": "desk-engine-v68",
+  "title": "판단 엔진 68판 — 지금 판단판(65판) 위에서 업종·종목 층 수익 분포 분위수의 폭을 낙폭 이론값과 같은 국면 배율로 넓히고 좁힌 것(s = √(w·κ² + 1 − w) 의 0.5 제곱, 중앙값 둘레, 배우는 값 없음)이 1판 앙상블보다 3개월 수익 분포·15% 낙폭 확률·시장 초과 확률을 잘 맞혔나(1~67판과 같은 자료·같은 점, 10판·같은 실행에서 다시 계산한 65판과도 비교, 표본 밖 멈춤)",
+  "entrypoint": "research/jobs/desk-engine-v68/run.py",
+  "args": [],
+  "timeout_seconds": 10800,
+  "max_attempts": 3,
+  "resumable": true,
+  "outputs": [
+    "results.json",
+    "REPORT.md",
+    "model.json",
+    "cells_market.json",
+    "cells_industry.json",
+    "cells_stock.json",
+    "library_market.csv",
+    "library_industry.csv",
+    "library_stock.csv"
+  ],
+  "summary_from": "summary",
+  "priority": 5,
+  "revision": 1,
+  "max_memory_mb": 4096,
+  "max_runs": 500
+}
