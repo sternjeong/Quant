@@ -68,8 +68,8 @@ JOBS: tuple[JobGuide, ...] = (
     JobGuide(
         job_id="decision_desk",
         where_to_see="관제 센터 '판단판'(/desk). 파일은 VM data/decision_desk/latest.json(화면이 읽는 한 장)과 history.jsonl(자산·기준일마다 예측 한 줄 — 나중에 실제 결과와 맞춰 보기 위한 기록). 텔레그램 알림은 없습니다.",
-        if_alert="실패 알림은 대개 가격 조회(yfinance) 문제이거나, 설정한 검증 연구 모형 파일(지금 data/research_results/desk-engine-v63/, core/decision_desk.py 의 MODEL_STUDY)이 없거나 모르는 종류(lab_version)인 경우입니다. 다음 날 자동으로 다시 만들고, 그동안 화면은 마지막으로 만든 판단판을 보여 줍니다. 숫자는 설명용이며 추천이 아닙니다. 원하지 않으면 '/processes off decision_desk'.",
-        verified="2026-12-30",
+        if_alert="실패 알림은 대개 가격 조회(yfinance) 문제이거나, 설정한 검증 연구 모형 파일(지금 data/research_results/desk-engine-v64/, core/decision_desk.py 의 MODEL_STUDY)이 없거나 모르는 종류(lab_version)인 경우입니다. 다음 날 자동으로 다시 만들고, 그동안 화면은 마지막으로 만든 판단판을 보여 줍니다. 숫자는 설명용이며 추천이 아닙니다. 원하지 않으면 '/processes off decision_desk'.",
+        verified="2027-01-01",
     ),
     JobGuide(
         job_id="estimate_shadow_record",

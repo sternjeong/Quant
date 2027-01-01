@@ -85,7 +85,7 @@ def _snap_m(w, mlp, credit, ip="same"):
 
 
 def test_setting_is_v63():
-    assert dd.MODEL_STUDY == "desk-engine-v63" and dd.MODEL_DIR.name == "desk-engine-v63"
+    assert dd.MODEL_STUDY in ("desk-engine-v63", "desk-engine-v64") and dd.MODEL_DIR.name == dd.MODEL_STUDY   # 2027-01-01 판단판은 64판(tests/test_decision_desk_v64.py)
     v63 = {"lab_version": "desk-engine-lab/v63"}
     assert dd.engine_of(v63)[1] is dd._predict_v63
     assert dd.side_by_side(v63) and dd.uses_regime(v63) and dd.uses_credit(v63) and dd.uses_term(v63) and dd.uses_ip(v63)
