@@ -269,7 +269,12 @@ HOW_TO_V65 = (
      "수익 범위·오를 확률·시장을 이길 확률·시장 줄은 10판과 같습니다(검증 결과: 8칸 중 5칸 통과, 업종·종목 3개월 낙폭 확률이 10판·64판보다 더 잘 맞음(모든 시대) — 세기는 같은 자료의 63·64판 결과를 보고 정했고, "
      "2024-10 이후 자료에서는 64판보다 조금 덜 맞았으며, 평균 확률은 실제 빈도보다 조금 낮음)."),
 )
-HOW_TO_BY_LAB = {"desk-engine-lab/v3": HOW_TO_V3, "desk-engine-lab/v10": HOW_TO_V10, "desk-engine-lab/v35": HOW_TO_V35, "desk-engine-lab/v40": HOW_TO_V40, "desk-engine-lab/v41": HOW_TO_V41, "desk-engine-lab/v44": HOW_TO_V44, "desk-engine-lab/v48": HOW_TO_V48, "desk-engine-lab/v53": HOW_TO_V53, "desk-engine-lab/v56": HOW_TO_V56, "desk-engine-lab/v58": HOW_TO_V58, "desk-engine-lab/v59": HOW_TO_V59, "desk-engine-lab/v63": HOW_TO_V63, "desk-engine-lab/v64": HOW_TO_V64, "desk-engine-lab/v65": HOW_TO_V65}
+HOW_TO_V68 = (
+    ("68판 모형으로 읽는 중", "이 판단판은 검증 연구 desk-engine-v68 의 모형(V68)을 읽습니다(2027-01-01, 미리 고정한 교체·권함 기준을 채우고 같은 실행에서 다시 계산한 65판보다 나아 바꿈). 확률은 65판과 같고, "
+     "업종·종목의 3개월 수익 범위(10~90% 분위수)만 시장 국면에 따라 넓히거나 좁힙니다 — 낙폭 확률에 쓰는 것과 같은 시장 폭·신용 배율로, 시장이 거칠면 넓게, 평온하면 좁게(그 배율의 제곱근만큼, 가운데 값은 그대로). "
+     "시장 줄은 10판과 같습니다(검증 결과: desk-engine-v68 판정 칸 8개 중 5개 BEATS_V1, 같은 실행의 65판 대비 사전 등록 교체 기준 충족(멈춤 층 없음))."),
+)
+HOW_TO_BY_LAB = {"desk-engine-lab/v3": HOW_TO_V3, "desk-engine-lab/v10": HOW_TO_V10, "desk-engine-lab/v35": HOW_TO_V35, "desk-engine-lab/v40": HOW_TO_V40, "desk-engine-lab/v41": HOW_TO_V41, "desk-engine-lab/v44": HOW_TO_V44, "desk-engine-lab/v48": HOW_TO_V48, "desk-engine-lab/v53": HOW_TO_V53, "desk-engine-lab/v56": HOW_TO_V56, "desk-engine-lab/v58": HOW_TO_V58, "desk-engine-lab/v59": HOW_TO_V59, "desk-engine-lab/v63": HOW_TO_V63, "desk-engine-lab/v64": HOW_TO_V64, "desk-engine-lab/v65": HOW_TO_V65, "desk-engine-lab/v68": HOW_TO_V68}
 
 
 def live_score_block(ls: Optional[dict]) -> str:
