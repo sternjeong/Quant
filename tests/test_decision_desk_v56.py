@@ -58,7 +58,7 @@ def _snap(w, ip, credit="same"):
 
 
 def test_setting_is_v56():
-    assert dd.MODEL_STUDY in ("desk-engine-v56", "desk-engine-v58", "desk-engine-v59", "desk-engine-v63", "desk-engine-v64") and dd.MODEL_DIR.name == dd.MODEL_STUDY   # 2026-12-31 판단판은 64판(tests/test_decision_desk_v64.py)
+    assert dd.MODEL_STUDY in ("desk-engine-v56", "desk-engine-v58", "desk-engine-v59", "desk-engine-v63", "desk-engine-v64", "desk-engine-v65") and dd.MODEL_DIR.name == dd.MODEL_STUDY   # 2026-12-31 판단판은 65판(tests/test_decision_desk_v65.py)
     assert dd.engine_of({"lab_version": "desk-engine-lab/v56"})[1] is dd._predict_v56
     v56 = {"lab_version": "desk-engine-lab/v56"}
     assert dd.side_by_side(v56) and dd.uses_regime(v56) and dd.uses_credit(v56) and dd.uses_term(v56) and dd.uses_ip(v56) and not dd.uses_ip({"lab_version": "desk-engine-lab/v53"})

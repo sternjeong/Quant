@@ -69,7 +69,7 @@ def _dd63(snap) -> float:
 
 
 def test_setting_is_v58():
-    assert dd.MODEL_STUDY in ("desk-engine-v58", "desk-engine-v59", "desk-engine-v63", "desk-engine-v64") and dd.MODEL_DIR.name == dd.MODEL_STUDY   # 2026-12-31 판단판은 64판(tests/test_decision_desk_v64.py)
+    assert dd.MODEL_STUDY in ("desk-engine-v58", "desk-engine-v59", "desk-engine-v63", "desk-engine-v64", "desk-engine-v65") and dd.MODEL_DIR.name == dd.MODEL_STUDY   # 2026-12-31 판단판은 65판(tests/test_decision_desk_v65.py)
     v58 = {"lab_version": "desk-engine-lab/v58"}
     assert dd.engine_of(v58)[1] is dd._predict_v58
     assert dd.side_by_side(v58) and dd.uses_regime(v58) and dd.uses_credit(v58) and dd.uses_term(v58) and dd.uses_ip(v58)
