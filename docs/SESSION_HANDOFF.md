@@ -1,3 +1,8 @@
+## 2027-01-01 판단판 63판 → 64판 자동 교체 · 65판 사전 등록(시장 평온 배율 두 배 세기)
+- 64판 결과(30c9706): 5개 BEATS_V1, 권함, 10판 대비 평균 +0.002795 > 같은 실행의 63판 +0.002683, 멈춤 층 없음 → 자동 교체 참. 업종 +0.007528(A +0.0031·B +0.0017·C +0.0259, 세 시대 모두 나아짐), 눈금 11.4% = 실제. 재현 통과(종목 +0.014832 = 같은 실행 63판, 같은 실행 63판 업종 +0.006636, 55,408·111,440 점). 2024-10 이후 보고값 업종 −0.0084(63판 −0.0080). 장부 H-111 passed, 한계 분석 `research/frontier/postmortems/desk-engine-v64.md`.
+- 판단판 교체 PR #129(사용자 지시 2026-12-28 자동 교체, 병합): `core/decision_desk.py` MODEL_STUDY = desk-engine-v64, `lab64`·`_predict_v64`·`_libs_v64`·`calm_rule64`(model.json regime_rule.industrial_rule.market_calm_industry·market_calm_stock). SPY ≥ 200일 평균인 날 업종·종목 credit48 에 q. 화면 HOW_TO_V64, 설명서(content_modules_b·content_ops), 시험 `tests/test_decision_desk_v64.py`(판단판·설명서 115 통과, guide check 깨끗).
+- 65판(H-112, 사전 등록): 업종·종목 q = 1/1.05 → 1/1.1(두 배 세기, 용량 반응). 같은 실행 안 판단판 비교 = 64판(재현: 업종 +0.007528·종목 +0.014832). 예상 업종 +0.0065 ~ +0.0085, 종목 +0.0140 ~ +0.0160, 평균 +0.0026 ~ +0.0030, 자동 교체 약 30%. 코드 `research/jobs/desk-engine-lab-v65/`·`research/jobs/desk-engine-v65/`, 시험 `tests/test_desk_engine_v65.py`(v65·frontier 62 통과, v64 시험 통과). 스모크: 같은 실행 64판 업종 0.004482·종목 −0.002145 = 64판 스모크.
+
 ## 2026-12-31 판단판 59판 → 63판 자동 교체 · 64판 사전 등록(시장 평온 배율을 업종에도)
 - 62판 결과(91e9a49): 종목 멈춤(+0.013220, S2 −0.0058, 눈금 19.3%) → 장부 H-109 failed, 한계 분석 `research/frontier/postmortems/desk-engine-v62.md`(PR #126 에서 기록).
 - 63판 결과(34ca52c): 5개 BEATS_V1, 권함, 10판 대비 평균 +0.002683 > 같은 실행의 59판 +0.002597, 멈춤 층 없음 → 자동 교체 참. 종목 +0.014832(S1 +0.0279·S2 −0.0015), 눈금 18.6% = 실제. 재현 통과(업종 +0.006636, 같은 실행 59판 종목 +0.014141, 55,408·111,440 점). 장부 H-110 → passed, 한계 분석 `research/frontier/postmortems/desk-engine-v63.md`.
