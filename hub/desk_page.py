@@ -299,7 +299,12 @@ HOW_TO_V76 = (
      "업종·종목의 3개월 수익 범위(10~90% 분위수)는 시장이 평온할 때만 좁히고 거칠어도 넓히지 않습니다 — 나쁜 쪽(아래쪽)은 74판만큼 좁히고, 종목의 좋은 쪽(위쪽)은 좁히지 않습니다 — 평온한 시장에서도 개별 종목의 큰 상승은 줄지 않기 때문입니다(업종은 양쪽 모두 74판만큼, 가운데 값은 그대로). "
      "시장 줄은 10판과 같습니다(검증 결과: desk-engine-v76 판정 칸 8개 중 5개 BEATS_V1, 같은 실행의 74판 대비 사전 등록 교체 기준 충족(멈춤 층 없음))."),
 )
-HOW_TO_BY_LAB = {"desk-engine-lab/v3": HOW_TO_V3, "desk-engine-lab/v10": HOW_TO_V10, "desk-engine-lab/v35": HOW_TO_V35, "desk-engine-lab/v40": HOW_TO_V40, "desk-engine-lab/v41": HOW_TO_V41, "desk-engine-lab/v44": HOW_TO_V44, "desk-engine-lab/v48": HOW_TO_V48, "desk-engine-lab/v53": HOW_TO_V53, "desk-engine-lab/v56": HOW_TO_V56, "desk-engine-lab/v58": HOW_TO_V58, "desk-engine-lab/v59": HOW_TO_V59, "desk-engine-lab/v63": HOW_TO_V63, "desk-engine-lab/v64": HOW_TO_V64, "desk-engine-lab/v65": HOW_TO_V65, "desk-engine-lab/v68": HOW_TO_V68, "desk-engine-lab/v70": HOW_TO_V70, "desk-engine-lab/v72": HOW_TO_V72, "desk-engine-lab/v73": HOW_TO_V73, "desk-engine-lab/v74": HOW_TO_V74, "desk-engine-lab/v76": HOW_TO_V76}
+HOW_TO_V77 = (
+    ("77판 모형으로 읽는 중", "이 판단판은 검증 연구 desk-engine-v77 의 모형(V77)을 읽습니다(2027-01-02, 미리 고정한 교체·권함 기준을 채우고 같은 실행에서 다시 계산한 76판보다 나아 바꿈). 확률은 76판(= 65판)과 같고, "
+     "업종·종목의 3개월 수익 범위(10~90% 분위수)는 시장이 평온할 때만 좁히고 거칠어도 넓히지 않습니다 — 나쁜 쪽(아래쪽)은 낙폭 확률에 쓰는 시장 폭·신용 배율의 1.5제곱만큼 좁히고, 종목의 좋은 쪽(위쪽)은 좁히지 않습니다(업종은 양쪽 같은 세기, 가운데 값은 그대로). "
+     "시장 줄은 10판과 같습니다(검증 결과(2027-01-02, desk-engine-v77): 10판 대비 기량 평균 +0.003873 > 판단판 76판 +0.003754, 종목 Q63 10판 대비 +0.003738(76판 +0.002789), 멈춤 층 없음·2024-10 이후 멈춤 층 없음 → 자동 교체)."),
+)
+HOW_TO_BY_LAB = {"desk-engine-lab/v3": HOW_TO_V3, "desk-engine-lab/v10": HOW_TO_V10, "desk-engine-lab/v35": HOW_TO_V35, "desk-engine-lab/v40": HOW_TO_V40, "desk-engine-lab/v41": HOW_TO_V41, "desk-engine-lab/v44": HOW_TO_V44, "desk-engine-lab/v48": HOW_TO_V48, "desk-engine-lab/v53": HOW_TO_V53, "desk-engine-lab/v56": HOW_TO_V56, "desk-engine-lab/v58": HOW_TO_V58, "desk-engine-lab/v59": HOW_TO_V59, "desk-engine-lab/v63": HOW_TO_V63, "desk-engine-lab/v64": HOW_TO_V64, "desk-engine-lab/v65": HOW_TO_V65, "desk-engine-lab/v68": HOW_TO_V68, "desk-engine-lab/v70": HOW_TO_V70, "desk-engine-lab/v72": HOW_TO_V72, "desk-engine-lab/v73": HOW_TO_V73, "desk-engine-lab/v74": HOW_TO_V74, "desk-engine-lab/v76": HOW_TO_V76, "desk-engine-lab/v77": HOW_TO_V77}
 
 
 def live_score_block(ls: Optional[dict]) -> str:
