@@ -44,6 +44,17 @@ def test_cores_one_by_day_two_at_night():
     assert env["OPENBLAS_NUM_THREADS"] == "1" and env["OMP_NUM_THREADS"] == "1"
 
 
+def test_day_two_cores_only_when_vm_is_quiet():
+    day = _at(13)
+    assert night.cores_at(day) == 1 and night.cores_at(day, None, 2) == 1                          # 부하를 모르면 1개
+    assert night.cores_at(day, 0.2) == 2 and night.cores_at(day, 0.49) == 2                        # 다른 일이 한가하면 낮에도 2개
+    assert night.cores_at(day, 1.5, 2) == 1 and night.cores_at(day, 0.91, 2) == 1                  # 바빠지면 1개로
+    assert night.cores_at(day, 0.7, 2) == 2 and night.cores_at(day, 0.7, 1) == 1                   # 사이에서는 지금 그대로(오르내림 여유)
+    assert night.cores_at(_at(3), 5.0, 1) == 2                                                     # 밤은 부하와 상관없이 2개(예전 규칙)
+    ol = night.other_load(1)
+    assert ol is None or ol >= 0.0
+
+
 def test_pin_restricts_affinity(monkeypatch):
     calls = {}
     monkeypatch.setattr(night, "ALL_CPUS", [0, 1])
