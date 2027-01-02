@@ -1,3 +1,10 @@
+## 2027-01-02 판단판 68판 → 70판 자동 교체(업종 분위수 폭 좁히기만)
+- 70판 결과(3bdf17c): 5개 BEATS_V1, 권함. 10판 대비 평균 +0.003436 > 같은 실행 68판 +0.003155, 멈춤 층·표본 밖 멈춤 층 없음 → 자동 교체 참(사전 등록 기준, 2026-12-28 사용자 위임).
+  - 업종 수익 분포 63일 10판 대비 +0.003684(68판 +0.001437), 세 시대 모두 나아짐. 종목은 68판과 같음. 2024-10 이후도 68판보다 나음.
+  - 재현 통과. 장부 H-117 passed. 한계 분석 `research/frontier/postmortems/desk-engine-v70.md`.
+- 교체(판단판 PR): `core/decision_desk.py` MODEL_STUDY = desk-engine-v70, lab70 로더, `q_rule70`(model.json q_rule.pow·cap 층별 — 업종 1.0·1, 종목 0.5·없음), `_predict_regime` 에 qcap(폭 배율 상한), `_predict_v70`. `hub/desk_page.py`·설명서·판단판 시험 갱신, `tests/test_decision_desk_v70.py` 추가.
+- 다음(71판 후보): 종목도 좁히기만(min(r ** 0.5, 1)) 또는 업종 좁히기 지수 1.5. 보고용 진단(거친 때·잔잔한 때 핀볼)을 더한다.
+
 ## 2027-01-02 연구 실행기 CPU 감시: '다른 일'의 CPU 로 판단(사용자 지시 "CPU 감시 기준도 바꿔줘, 병합해줘")
 - `core/research_jobs.py`: 감시가 전체 CPU 사용률(연구 자신 포함) 80% 일시 중지·70% 재개 대신, 그 슬롯 자식 프로세스 그룹이 쓴 몫(/proc/<pid>/stat utime+stime)을 뺀 다른 일의 사용률로 판단 — 60% 이상 일시 중지, 40% 이하 재개. 연구가 2코어를 꽉 써도 스스로 멈추지 않고, VM 의 다른 일이 바빠질 때만 물러난다. 자식은 여전히 nice 5·ionice idle.
 - 설명서 `hub/guide/content_modules_b.py`(실행기·VM 여유 확인, verified 2027-01-02), `docs/RESEARCH_JOBS.md` 갱신. 시험 `tests/test_research_jobs.py`(그룹 몫 빼기·새 기준).

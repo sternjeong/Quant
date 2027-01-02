@@ -274,7 +274,12 @@ HOW_TO_V68 = (
      "업종·종목의 3개월 수익 범위(10~90% 분위수)만 시장 국면에 따라 넓히거나 좁힙니다 — 낙폭 확률에 쓰는 것과 같은 시장 폭·신용 배율로, 시장이 거칠면 넓게, 평온하면 좁게(그 배율의 제곱근만큼, 가운데 값은 그대로). "
      "시장 줄은 10판과 같습니다(검증 결과: desk-engine-v68 판정 칸 8개 중 5개 BEATS_V1, 같은 실행의 65판 대비 사전 등록 교체 기준 충족(멈춤 층 없음))."),
 )
-HOW_TO_BY_LAB = {"desk-engine-lab/v3": HOW_TO_V3, "desk-engine-lab/v10": HOW_TO_V10, "desk-engine-lab/v35": HOW_TO_V35, "desk-engine-lab/v40": HOW_TO_V40, "desk-engine-lab/v41": HOW_TO_V41, "desk-engine-lab/v44": HOW_TO_V44, "desk-engine-lab/v48": HOW_TO_V48, "desk-engine-lab/v53": HOW_TO_V53, "desk-engine-lab/v56": HOW_TO_V56, "desk-engine-lab/v58": HOW_TO_V58, "desk-engine-lab/v59": HOW_TO_V59, "desk-engine-lab/v63": HOW_TO_V63, "desk-engine-lab/v64": HOW_TO_V64, "desk-engine-lab/v65": HOW_TO_V65, "desk-engine-lab/v68": HOW_TO_V68}
+HOW_TO_V70 = (
+    ("70판 모형으로 읽는 중", "이 판단판은 검증 연구 desk-engine-v70 의 모형(V70)을 읽습니다(2027-01-02, 미리 고정한 교체·권함 기준을 채우고 같은 실행에서 다시 계산한 68판보다 나아 바꿈). 확률은 68판(= 65판)과 같고, "
+     "3개월 수익 범위(10~90% 분위수)의 폭이 층마다 다릅니다 — 업종은 시장이 평온할 때만 좁히고 거칠어도 넓히지 않으며(낙폭 확률과 같은 시장 폭·신용 배율만큼), 종목은 68판처럼 그 배율의 제곱근만큼 넓히거나 좁힙니다(가운데 값은 그대로). "
+     "시장 줄은 10판과 같습니다(검증 결과: desk-engine-v70 판정 칸 8개 중 5개 BEATS_V1, 같은 실행의 68판 대비 사전 등록 교체 기준 충족(멈춤 층 없음))."),
+)
+HOW_TO_BY_LAB = {"desk-engine-lab/v3": HOW_TO_V3, "desk-engine-lab/v10": HOW_TO_V10, "desk-engine-lab/v35": HOW_TO_V35, "desk-engine-lab/v40": HOW_TO_V40, "desk-engine-lab/v41": HOW_TO_V41, "desk-engine-lab/v44": HOW_TO_V44, "desk-engine-lab/v48": HOW_TO_V48, "desk-engine-lab/v53": HOW_TO_V53, "desk-engine-lab/v56": HOW_TO_V56, "desk-engine-lab/v58": HOW_TO_V58, "desk-engine-lab/v59": HOW_TO_V59, "desk-engine-lab/v63": HOW_TO_V63, "desk-engine-lab/v64": HOW_TO_V64, "desk-engine-lab/v65": HOW_TO_V65, "desk-engine-lab/v68": HOW_TO_V68, "desk-engine-lab/v70": HOW_TO_V70}
 
 
 def live_score_block(ls: Optional[dict]) -> str:
