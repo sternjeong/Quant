@@ -8,8 +8,8 @@
   - 실행: scheduler/run_scheduler.py 의 research_job_runner_job 이 창(RUN_WINDOWS) 안에서 10분마다 run_tick() 을 부른다.
     동시에 최대 N 작업(슬롯, RESEARCH_JOBS_MAX_PARALLEL 기본 3·1~4, 슬롯마다 파일 락; N=1 이면 예전처럼 한 번에 하나),
     여유(has_headroom)·메모리(예약 20% + 슬롯별 상한)·디스크 확인 뒤, 남은 창 시간으로 줄인 시간 예산을 준다.
-    자식은 nice 5 로 실행하며 전체 CPU 사용률이 80%를 넘으면 우선순위가 가장 낮은 자식부터 하나씩 일시 중지하고
-    70% 이하에서 반대 순서로 재개한다(CpuGuard). 결과 push 는 publish.lock 으로 한 번에 하나.
+    자식은 nice 5 로 실행하며 '다른 일'의 CPU 사용률(전체에서 그 슬롯 자식 그룹 몫을 뺀 것 — 2027-01-02 부터)이 60%를 넘으면
+    우선순위가 가장 낮은 자식부터 하나씩 일시 중지하고 40% 이하에서 반대 순서로 재개한다(CpuGuard). 결과 push 는 publish.lock 으로 한 번에 하나.
   - 상태: data/research_jobs/state.json (원자적 쓰기 + 짧은 락). 살아 있는 다른 슬롯이 돌리지 않는 running 은
     다음 회차에 in_progress 로 복구한다(live_run_checker).
   - 결과: data/research_results/<id>/ 보관 + data/research_results/index.html(관제 센터 '검증 연구 결과' 카드) + 텔레그램 1건
@@ -62,8 +62,10 @@ ABORT_AVAILABLE_MEMORY_MB = 600  # 실행 중 시스템 여유 메모리의 절�
 SYSTEM_MEMORY_RESERVE_FRACTION = 0.20  # 시스템 전체 메모리의 20%는 연구가 점유하지 않게 남긴다
 MAX_JOB_MEMORY_FRACTION = 0.80
 DEFAULT_MAX_MEMORY_MB = 10240  # 실제 상한은 VM 총 메모리의 80% ÷ 슬롯 수 와 이 값 중 작은 쪽
-RESEARCH_CPU_PAUSE_PERCENT = 80.0
-RESEARCH_CPU_RESUME_PERCENT = 70.0
+# CPU 감시 기준(2027-01-02 사용자 지시 "CPU 감시 기준도 바꿔줘"): 전체 사용률 80%/70% 대신, 그 슬롯 자식 그룹이 쓰는 몫을 뺀
+# '다른 일'의 사용률로 판단한다 — 연구가 2코어를 꽉 써도 스스로 멈추지 않고, VM 의 다른 일이 바빠질 때만 물러난다.
+RESEARCH_CPU_PAUSE_PERCENT = 60.0   # 다른 일이 이만큼 이상 쓰면 일시 중지(2코어 VM 에서 약 1.2코어)
+RESEARCH_CPU_RESUME_PERCENT = 40.0  # 다른 일이 이만큼 이하로 내려오면 재개(약 0.8코어)
 DEFAULT_MAX_DISK_MB = 2048
 DEFAULT_MAX_RUNS = 60  # 종료 코드 3(진행 중)을 이만큼 반복해도 안 끝나면 실패로 본다
 MAX_INTERRUPTIONS = 6  # 재부팅·재배포로 끊긴 횟수 상한
@@ -653,27 +655,67 @@ def _read_cpu_counters() -> Optional[tuple[int, int]]:
         return None
 
 
+def _group_cpu_ticks(pgid: int) -> Optional[int]:
+    """프로세스 그룹 pgid 에 속한 살아 있는 프로세스들의 utime+stime 합(/proc/<pid>/stat, /proc/stat 과 같은 USER_HZ 단위)."""
+    total, seen = 0, False
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return None
+    for name in entries:
+        if not name.isdigit():
+            continue
+        try:
+            raw = Path("/proc", name, "stat").read_text()
+        except OSError:
+            continue
+        fields = raw[raw.rfind(")") + 2:].split()
+        try:
+            if int(fields[2]) != pgid:
+                continue
+            total += int(fields[11]) + int(fields[12])
+            seen = True
+        except (IndexError, ValueError):
+            continue
+    return total if seen else 0
+
+
 class _CpuUsageSampler:
+    """전체 CPU 사용률 — attach(pgid) 뒤에는 그 그룹(연구 자식) 몫을 뺀 '다른 일'의 사용률(2027-01-02)."""
+
     def __init__(self):
         self.previous = _read_cpu_counters()
+        self.pgid: Optional[int] = None
+        self.previous_own: Optional[int] = None
+
+    def attach(self, pgid: int) -> None:
+        self.pgid = int(pgid)
+        self.previous = _read_cpu_counters()
+        self.previous_own = _group_cpu_ticks(self.pgid)
 
     def sample_percent(self) -> Optional[float]:
         current = _read_cpu_counters()
         previous, self.previous = self.previous, current
+        own_delta = 0
+        if self.pgid is not None:
+            own = _group_cpu_ticks(self.pgid)
+            prev_own, self.previous_own = self.previous_own, own
+            if own is not None and prev_own is not None:
+                own_delta = max(0, own - prev_own)  # 끝난 손자 프로세스 몫이 사라지면 음수가 될 수 있다 — 0 으로
         if current is None or previous is None:
             return None
         total_delta = current[0] - previous[0]
         idle_delta = current[1] - previous[1]
         if total_delta <= 0:
             return None
-        return max(0.0, min(100.0, 100.0 * (total_delta - idle_delta) / total_delta))
+        return max(0.0, min(100.0, 100.0 * (total_delta - idle_delta - own_delta) / total_delta))
 
 
 class CpuGuard:
     """여러 슬롯의 CPU 일시 중지를 맞추는 작은 공유 파일(state_dir/cpu_guard.json, 락 cpu_guard.lock).
 
-    각 슬롯의 감시 루프는 자기 자식만 SIGSTOP/SIGCONT 한다. 전체 CPU 가 80% 이상이면 '멈추지 않은 자식 중 가장 낮은
-    우선순위(priority 숫자가 가장 큰 것, 같으면 가장 늦게 시작한 것)' 하나만 멈추고, 70% 이하면 멈춘 자식 중 가장 높은
+    각 슬롯의 감시 루프는 자기 자식만 SIGSTOP/SIGCONT 한다. 다른 일의 CPU(전체 − 자기 자식 몫)가 60% 이상이면 '멈추지 않은 자식 중 가장 낮은
+    우선순위(priority 숫자가 가장 큰 것, 같으면 가장 늦게 시작한 것)' 하나만 멈추고, 40% 이하면 멈춘 자식 중 가장 높은
     우선순위부터(멈춘 순서의 반대) 하나씩 재개한다. 어느 슬롯이든 한 번 조치하면 poll 간격(×0.8) 동안은 아무도 추가로
     조치하지 않아 '한 감시 주기에 하나씩'이 된다. 파일·락을 쓰지 못하면 decide() 가 None 을 돌려주고 호출자는 예전처럼
     자기 자식만 보고 멈춘다(조정 실패가 보호를 약하게 만들지 않게).
@@ -832,6 +874,8 @@ def run_child(cfg: Config, job: JobDef, budget: int, *, poll_interval: float = 5
     with open(log_path, "wb") as log:
         proc = subprocess.Popen(build_command(cfg, job), cwd=str(cfg.repo_root), stdout=log, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, env=env, start_new_session=True, preexec_fn=_child_preexec)
+        if hasattr(cpu_sampler, "attach"):
+            cpu_sampler.attach(proc.pid)  # start_new_session → 그룹 id = 자식 pid. 이후 '다른 일'의 사용률로 판단
         guard = CpuGuard(cfg.state_dir, guard_key, job.priority, started, poll_interval) if guard_key else None
         if guard is not None:
             guard.pid = proc.pid
