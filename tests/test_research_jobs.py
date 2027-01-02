@@ -72,7 +72,7 @@ def _fixed_system_cpu(monkeypatch, request):
 
     CPU 샘플러 자체와 고부하 일시 중지 동작을 검사하는 테스트는 각자의 입력을 쓴다.
     """
-    if request.node.name != "test_cpu_sampler_calculates_busy_percent":
+    if request.node.name not in ("test_cpu_sampler_calculates_busy_percent", "test_cpu_sampler_subtracts_own_child_group"):
         monkeypatch.setattr(rj._CpuUsageSampler, "sample_percent", lambda self: 0.0)
 
 
@@ -367,12 +367,31 @@ def test_cpu_sampler_calculates_busy_percent(monkeypatch):
     assert sampler.sample_percent() == 60.0
 
 
+def test_cpu_sampler_subtracts_own_child_group(monkeypatch):
+    samples = iter([(1000, 200), (1000, 200), (1100, 220), (1200, 260)])
+    own = iter([50, 110, 110])
+    monkeypatch.setattr(rj, "_read_cpu_counters", lambda: next(samples))
+    monkeypatch.setattr(rj, "_group_cpu_ticks", lambda pgid: next(own))
+    sampler = rj._CpuUsageSampler()
+    sampler.attach(4242)
+    assert sampler.pgid == 4242
+    assert sampler.sample_percent() == 20.0          # 바쁨 80 중 자식 60 → 다른 일 20%
+    assert sampler.sample_percent() == 60.0          # 자식이 쉬면 전체가 다른 일
+    assert (rj.RESEARCH_CPU_PAUSE_PERCENT, rj.RESEARCH_CPU_RESUME_PERCENT) == (60.0, 40.0)
+
+
+def test_group_cpu_ticks_counts_this_process_group():
+    ticks = rj._group_cpu_ticks(os.getpgrp())
+    assert ticks is not None and ticks >= 0
+    assert rj._group_cpu_ticks(2 ** 30) == 0
+
+
 def test_high_system_cpu_pauses_then_resumes_research_child(cfg, monkeypatch):
-    values = iter([90.0, 90.0, 60.0, 60.0, 60.0])
+    values = iter([90.0, 90.0, 30.0, 30.0, 30.0])
 
     class FakeSampler:
         def sample_percent(self):
-            return next(values, 60.0)
+            return next(values, 30.0)
 
     monkeypatch.setattr(rj, "_CpuUsageSampler", FakeSampler)
     monkeypatch.setattr(rj.shutil, "which", lambda _name: None)
@@ -758,14 +777,14 @@ def test_cpu_guard_pauses_lowest_priority_first_and_resumes_in_reverse(cfg):
                 acted.append((action, name))
         return acted
 
-    assert poll(75.0) == []  # 모두 등록(사이 구간은 그대로)
+    assert poll(50.0) == []  # 모두 등록(사이 구간은 그대로)
     assert poll(90.0) == [("pause", "c")]  # 같은 우선순위면 늦게 시작한 쪽, 한 주기에 하나만
     assert poll(90.0) == [("pause", "b")]
-    assert poll(75.0) == []
+    assert poll(50.0) == []
     assert poll(90.0) == [("pause", "a")]
-    assert poll(60.0) == [("resume", "a")]  # 재개는 반대 순서: 우선순위가 높은 것부터
-    assert poll(60.0) == [("resume", "b")]
-    assert poll(60.0) == [("resume", "c")]
+    assert poll(30.0) == [("resume", "a")]  # 재개는 반대 순서: 우선순위가 높은 것부터
+    assert poll(30.0) == [("resume", "b")]
+    assert poll(30.0) == [("resume", "c")]
     guards["c"].leave()
     assert "c" not in json.loads((cfg.state_dir / "cpu_guard.json").read_text())["children"]
 
