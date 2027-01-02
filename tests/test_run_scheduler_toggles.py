@@ -98,3 +98,49 @@ def test_agent_batch_catchup_runs_when_research_slots_are_idle(monkeypatch):
     run_scheduler.agent_batch_catchup_job()
 
     assert calls and calls[0][0][-1] == "--catch-up"
+
+
+@pytest.mark.parametrize("job_name, job_id, script", [
+    ("decision_desk_job", "decision_desk", "decision_desk.py"),
+    ("crash_forecast_log_job", "crash_forecast_log", "crash_forecast_log.py"),
+])
+def test_script_jobs_actually_launch_their_script(monkeypatch, job_name, job_id, script):
+    """2026-11-24~2027-01-01: 모듈에 import subprocess 가 없어 두 잡이 매일 NameError 로 실패했다(판단판 파일이 한 번도 안 만들어짐)."""
+    calls, failures = [], []
+
+    class _Done:
+        returncode, stdout, stderr = 0, "ok", ""
+
+    monkeypatch.setattr(run_scheduler.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or _Done())
+    monkeypatch.setattr(run_scheduler, "report_job_failure", lambda *a, **kw: failures.append(a))
+
+    getattr(run_scheduler, job_name)()
+
+    assert failures == []
+    assert len(calls) == 1 and calls[0][1].endswith(script)
+
+
+def test_module_level_names_used_by_jobs_are_imported():
+    """함수 안에서 따로 import 하지 않고 쓰는 표준 모듈 이름(subprocess 등)은 모듈 위에서 import 되어 있어야 한다."""
+    import ast
+    tree = ast.parse((PROJECT_ROOT / "scheduler" / "run_scheduler.py").read_text(encoding="utf-8"))
+    top = set()
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            top |= {a.asname or a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            top |= {a.asname or a.name for a in node.names}
+    missing = []
+    for fn in [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+        local = set()
+        for n in ast.walk(fn):
+            if isinstance(n, ast.Import):
+                local |= {a.asname or a.name.split(".")[0] for a in n.names}
+            elif isinstance(n, ast.ImportFrom):
+                local |= {a.asname or a.name for a in n.names}
+        for n in ast.walk(fn):
+            if (isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
+                    and n.value.id in {"subprocess", "json", "time", "shutil", "os", "sys"}
+                    and n.value.id not in top and n.value.id not in local):
+                missing.append((fn.name, n.value.id))
+    assert missing == []

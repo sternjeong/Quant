@@ -146,6 +146,7 @@ Streamlit 앱과 완전히 별도의 프로세스로 실행된다 (브라우저�
 """
 
 import os
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
