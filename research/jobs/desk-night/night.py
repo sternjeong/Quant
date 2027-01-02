@@ -1,8 +1,12 @@
 """판단 엔진 연구의 계산 자원 — 늘 CPU 코어 1개, KST 0시~8시에는 2개까지(사용자 지시 2026-11-30).
+2027-01-02 사용자 지시("vm 연구 실행기도 2core 쓰는 시간 늘려줘"): 낮(8시~24시)에도 VM 의 다른 일이 한가하면 2개 —
+1분 부하 평균에서 이 작업이 쓰는 코어 수를 뺀 나머지(다른 일의 부하)가 DAY_TWO_CORE_MAX_OTHER_LOAD 보다 작을 때만.
+감시 스레드가 30초마다 다시 보고, 다른 일이 바빠지면 DAY_ONE_CORE_OTHER_LOAD 넘을 때 곧바로 코어 하나로 되묶는다(오르내림 사이 여유).
 
 2026-11-29 의 'KST 0~8시에만 계산' 규칙을 대신한다. 이제 연구 실행기의 창이면 언제든 계산하되,
   - 낮(8시~24시)에는 프로세스의 모든 스레드를 코어 하나에 묶고(sched_setaffinity) 수치 계산 스레드도 1개로 둔다.
-  - 밤(0시~8시)에는 코어 2개를 허용하고 수치 계산 스레드를 2개로 둔다. 8시가 되면 감시 스레드가 곧바로 코어 하나로 되묶는다.
+  - 밤(0시~8시)에는 코어 2개를 허용한다. 8시가 되면 감시 스레드가 곧바로 코어 하나로 되묶는다(낮에 한가하면 위 규칙으로 2개).
+  - 수치 계산 스레드 수는 numpy 를 읽기 전에 한 번만 정해지므로, 시작할 때 늘 최대(2개)로 두고 실제 코어는 묶기로 맞춘다.
 실제로 2코어를 쓰는지는 실행기의 CPU 감시(전체 80% 이상이면 일시 중지)에 달려 있다 — '가능하다면'의 몫.
 실행기가 넘겨 주는 마감(RESEARCH_JOB_DEADLINE_EPOCH)이 다음 걸음에 모자라면 작업이 스스로 체크포인트를 남기고
 종료 코드 3(진행 중)으로 끝난다. 스모크(`--smoke`)는 마감·코어를 건드리지 않는다.
@@ -19,6 +23,8 @@ from typing import Optional
 KST = timezone(timedelta(hours=9))
 START_HOUR, END_HOUR = 0, 8                 # KST [0시, 8시) — 코어 2개까지 쓰는 시간대
 DAY_CORES, NIGHT_CORES = 1, 2
+DAY_TWO_CORE_MAX_OTHER_LOAD = 0.5           # 낮: 다른 일의 1분 부하가 이보다 작으면 2개(2027-01-02)
+DAY_ONE_CORE_OTHER_LOAD = 0.9               # 낮에 2개로 도는 중: 다른 일의 부하가 이보다 크면 1개로(그 사이는 그대로)
 MARGIN_SECONDS = 90                         # 실행기 마감 전에 이만큼 남기고 멈춘다(체크포인트 저장)
 EXIT_PAUSED = 3
 THREAD_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")
@@ -41,8 +47,25 @@ def night_end(now: float) -> Optional[float]:
     return t.replace(hour=END_HOUR, minute=0, second=0, microsecond=0).timestamp()
 
 
-def cores_at(now: float) -> int:
-    return NIGHT_CORES if night_end(now) is not None else DAY_CORES
+def other_load(own_cores: int) -> Optional[float]:
+    """1분 부하 평균에서 이 작업 몫(묶인 코어 수)을 뺀 다른 일의 부하. 알 수 없으면 None."""
+    try:
+        return max(0.0, os.getloadavg()[0] - own_cores)
+    except (AttributeError, OSError):
+        return None
+
+
+def cores_at(now: float, other: Optional[float] = None, current: int = DAY_CORES) -> int:
+    """밤(KST 0~8시)은 2개. 낮은 다른 일의 부하(other)가 작으면 2개, 크면 1개, 그 사이면 지금(current) 그대로. 모르면 1개."""
+    if night_end(now) is not None:
+        return NIGHT_CORES
+    if other is None:
+        return DAY_CORES
+    if other < DAY_TWO_CORE_MAX_OTHER_LOAD:
+        return NIGHT_CORES
+    if other > DAY_ONE_CORE_OTHER_LOAD:
+        return DAY_CORES
+    return current if current in (DAY_CORES, NIGHT_CORES) else DAY_CORES
 
 
 def limit_threads(n: int, env: Optional[dict] = None) -> None:
@@ -72,8 +95,10 @@ def pin(n: int) -> list:
 def govern(now=time.time, interval: float = GOVERN_SECONDS) -> threading.Thread:
     """시각에 맞춰 코어 수를 계속 맞추는 감시 스레드(데몬). 새로 생긴 스레드도 다음 주기에 묶인다."""
     def loop():
+        n = DAY_CORES
         while True:
-            pin(cores_at(now()))
+            n = cores_at(now(), other_load(n), n)
+            pin(n)
             time.sleep(interval)
     th = threading.Thread(target=loop, name="desk-cores", daemon=True)
     th.start()
@@ -82,8 +107,8 @@ def govern(now=time.time, interval: float = GOVERN_SECONDS) -> threading.Thread:
 
 def setup(now: float) -> int:
     """작업 시작 때 한 번: 스레드 수·코어를 시각에 맞춘다(numpy 를 읽기 전). 허용 코어 수를 돌려준다."""
-    n = cores_at(now)
-    limit_threads(n)
+    n = cores_at(now, other_load(0))
+    limit_threads(NIGHT_CORES)                # 스레드는 늘 최대 — 낮에 한가해져 2개로 풀리면 곧바로 쓴다
     pin(n)
     return n
 
