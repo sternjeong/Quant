@@ -84,7 +84,7 @@ def _snap_m(w, mlp, credit, ip="same"):
 
 
 def test_setting_is_v72():
-    assert dd.MODEL_STUDY == "desk-engine-v72" and dd.MODEL_DIR.name == "desk-engine-v72"
+    assert dd.MODEL_STUDY in ("desk-engine-v72", "desk-engine-v73") and dd.MODEL_DIR.name == dd.MODEL_STUDY   # 2027-01-02 판단판은 73판(tests/test_decision_desk_v73.py)
     v72 = {"lab_version": "desk-engine-lab/v72"}
     assert dd.engine_of(v72)[1] is dd._predict_v72
     assert dd.side_by_side(v72) and dd.uses_regime(v72) and dd.uses_credit(v72) and dd.uses_term(v72) and dd.uses_ip(v72)
